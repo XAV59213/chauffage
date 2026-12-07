@@ -8,7 +8,7 @@ Integration Home Assistant **100 % locale** pour les radiateurs electriques fran
 
 **NodOn SIN-4-FP-21 • Legrand • Delta Dore • sondes Zigbee • Zigbee2MQTT / ZHA • aucun cloud**
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz) [![Release](https://img.shields.io/github/v/release/XAV59213/chauffage?label=release)](https://github.com/XAV59213/chauffage/releases/latest) [![Hassfest](https://img.shields.io/github/actions/workflow/status/XAV59213/chauffage/validate.yml?branch=main&label=Hassfest&logo=github)](https://github.com/XAV59213/chauffage/actions/workflows/validate.yml) [![HACS validation](https://img.shields.io/github/actions/workflow/status/XAV59213/chauffage/validate.yml?branch=main&label=HACS%20validation&logo=github)](https://github.com/XAV59213/chauffage/actions/workflows/validate.yml) [![Quality Scale](https://img.shields.io/badge/Quality%20Scale-Platinum-E5E4E2.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Downloads](https://img.shields.io/github/downloads/XAV59213/chauffage/total.svg?label=Downloads)](https://github.com/XAV59213/chauffage/releases) [![Version](https://img.shields.io/github/v/release/XAV59213/chauffage?label=VERSION&color=blue)](https://github.com/XAV59213/chauffage/releases/latest) [![Home Assistant](https://img.shields.io/badge/HOME%20ASSISTANT-%3E%3D2025.1.0-41BDF5.svg)](https://www.home-assistant.io) [![GitHub Stars](https://img.shields.io/github/stars/XAV59213/chauffage?style=social)](https://github.com/XAV59213/chauffage/stargazers)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz) [![Release](https://img.shields.io/github/v/release/XAV59213/chauffage?label=release)](https://github.com/XAV59213/chauffage/releases/latest) [![Hassfest](https://img.shields.io/github/actions/workflow/status/XAV59213/chauffage/validate.yml?branch=main&label=Hassfest&logo=github)](https://github.com/XAV59213/chauffage/actions/workflows/validate.yml) [![HACS validation](https://img.shields.io/github/actions/workflow/status/XAV59213/chauffage/validate.yml?branch=main&label=HACS%20validation&logo=github)](https://github.com/XAV59213/chauffage/actions/workflows/validate.yml) [![Quality Scale](https://img.shields.io/badge/Quality%20Scale-Platinum-E5E4E2.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Downloads](https://img.shields.io/github/downloads/XAV59213/chauffage/total.svg?label=Downloads)](https://github.com/XAV59213/chauffage/releases) [![Version](https://img.shields.io/github/v/release/XAV59213/chauffage?label=VERSION&color=blue)](https://github.com/XAV59213/chauffage/releases/latest) [![Home Assistant](https://img.shields.io/badge/HOME%20ASSISTANT-%3E%3D2025.1.0-41BDF5.svg)](https://www.home-assistant.io) [![GitHub Stars](https://img.shields.io/github/stars/XAV59213/chauffage?style=social)](https://github.com/XAV59213/chauffage/stargazers)
 
 [![Discuter sur Forum Domotique](docs/badges/forum-domotique-badge-40.svg)](https://forumdomotique.com/forums/topic/596-chauffage-%C3%A9lectrique-fil-pilote-fr-enfin-une-int%C3%A9gration-qui-parle-fran%C3%A7ais/)
 [![Découvre ma vitrine](docs/badges/vitrine-badge-40.svg)](https://xav59213.github.io/forumdomotique/)
@@ -89,11 +89,11 @@ La meteo (`weather.*`) est **affichee** (capteur Temperature exterieure) ; elle 
 
 ### HACS (recommande)
 
-1. HACS -> Integrations -> menu -> **Depots personnalises**
-2. URL : `https://github.com/XAV59213/chauffage`
-3. Categorie : **Integration** -> Ajouter
-4. Rechercher **Chauffage Electrique Fil Pilote FR** -> Installer
-5. Redemarrer Home Assistant
+1. Ouvrir **HACS**
+2. Rechercher **Chauffage Electrique Fil Pilote FR**
+3. Telecharger l'integration
+4. Redemarrer Home Assistant
+5. Ajouter l'integration dans **Parametres > Appareils et services**
 
 ### Installation manuelle
 

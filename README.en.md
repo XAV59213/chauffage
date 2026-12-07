@@ -8,7 +8,7 @@
 
 **NodOn SIN-4-FP-21 • Legrand • Delta Dore • Zigbee sensors • Zigbee2MQTT / ZHA • no cloud**
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
 [![Downloads](https://img.shields.io/github/downloads/XAV59213/chauffage/total.svg?label=Downloads)](https://github.com/XAV59213/chauffage/releases)
 [![Version](https://img.shields.io/github/v/release/XAV59213/chauffage?style=for-the-badge&label=Version)](https://github.com/XAV59213/chauffage/releases)
 [![Quality Scale](https://img.shields.io/badge/Quality%20Scale-Platinum-E5E4E2.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
@@ -77,11 +77,11 @@ Weather (`weather.*`) is **displayed** (Outdoor temperature sensor); it does not
 
 ### HACS (recommended)
 
-1. HACS → Integrations → menu → **Custom repositories**
-2. URL: `https://github.com/XAV59213/chauffage`
-3. Category: **Integration** → Add
-4. Search **Chauffage Électrique Fil Pilote FR** → Install
-5. Restart Home Assistant
+1. Open **HACS**
+2. Search **Chauffage Électrique Fil Pilote FR**
+3. Download the integration
+4. Restart Home Assistant
+5. Add it in **Settings > Devices & services**
 
 ### Manual
 
