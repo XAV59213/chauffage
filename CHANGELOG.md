@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.1
+
+- Hors-gel : une chauffe pour maintenir le hors-gel (autour de 7,5 °C) n'est plus signalée comme « le radiateur n'obéit pas au fil pilote » et ne force plus l'arrêt. L'alerte reste si la pièce est nettement au-dessus de la consigne hors-gel. Le mode Arrêt est inchangé. Voir l'issue #107.
+
 ## 3.2.0
 
 - Carte Lovelace multi-bâtiments : un onglet par bâtiment, le total « Toutes dépendances » du jour, et l'option `batiment` (liste déroulante dans l'éditeur visuel) pour n'afficher qu'un bâtiment. La découverte passe par le registre HA (clés de traduction, appareils), sans dépendre des entity_id. Rendu inchangé avec un seul bâtiment. Nouveaux attributs `batiment` et `central_entry_id` sur les thermostats et les radiateurs. Le JS est rechargé dès que son contenu change (empreinte dans `?v=`). Correctif : la carte ne plante plus quand seules des sondes ont une pile (aucun détecteur de fenêtre).

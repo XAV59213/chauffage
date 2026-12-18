@@ -241,6 +241,45 @@ async def test_unstable_window_detector(hass: HomeAssistant) -> None:
     assert not room._unstable
 
 
+async def test_frost_protection_heating_is_not_disobedience(hass: HomeAssistant) -> None:
+    """Hors-gel autour de 7,5 °C : la chauffe maintient le hors-gel (issue #107)."""
+    calls, central = await _house(hass, "7.5")
+    await _set(hass, central, HVACMode.HEAT, "frost_protection")
+    room = _ent(hass, _room_id(hass, central))
+    room._sending_until = 0
+    clock = [10000.0]
+    with patch.object(climate_mod, "read_power", return_value=875.0), \
+         patch.object(climate_mod, "time", SimpleNamespace(monotonic=lambda: clock[0])):
+        room._check_obeying()
+        assert not room._not_obeying
+        room._safety_tick()
+        clock[0] += 200
+        room._safety_tick()
+        await hass.async_block_till_done()
+    assert not room._safety_off
+    assert _last(calls) == "anti_freeze"
+    assert not alerts(hass).get(room.entry.entry_id, {}).get("surchauffe")
+
+
+async def test_frost_protection_heating_when_warm_is_disobedience(hass: HomeAssistant) -> None:
+    """Hors-gel alors que la pièce est déjà tempérée : la sécurité reste active."""
+    calls, central = await _house(hass, "19.0")
+    await _set(hass, central, HVACMode.HEAT, "frost_protection")
+    room = _ent(hass, _room_id(hass, central))
+    room._sending_until = 0
+    clock = [10000.0]
+    with patch.object(climate_mod, "read_power", return_value=875.0), \
+         patch.object(climate_mod, "time", SimpleNamespace(monotonic=lambda: clock[0])):
+        room._check_obeying()
+        assert room._not_obeying
+        room._safety_tick()
+        clock[0] += 200
+        room._safety_tick()
+        await hass.async_block_till_done()
+    assert room._safety_off
+    assert _last(calls) == "off"
+
+
 async def test_disobeying_radiator(hass: HomeAssistant) -> None:
     calls, central = await _house(hass, "16.0")
     await _set(hass, central, HVACMode.OFF)

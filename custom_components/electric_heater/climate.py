@@ -1103,13 +1103,22 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         if old != new:
             self._record_change(kind, old, new, await resolve_who(self.hass, self._context))
 
+    def _frost_setpoint(self) -> float | None:
+        return (self._temps or {}).get("frost_protection")
+
+    def _order_forbids_heating(self, current: float | None) -> bool:
+        return safety.order_forbids_heating(
+            self._expected_preset, current, self._frost_setpoint()
+        )
+
     def _check_obeying(self) -> None:
-        """Puissance > 10 W alors que l'ordre est Arrêt / Hors-gel : radiateur désobéissant."""
+        """Puissance anormale : Arrêt, ou Hors-gel alors que la pièce est déjà chaude."""
         power = self._power_w()
+        current = room_current_temp(self.hass, self._temp_sensor)
         bad = (
             power is not None
-            and power > 10
-            and self._expected_preset in (PRESET_OFF, PRESET_FROST_PROTECTION)
+            and power > safety.DISOBEY_POWER_W
+            and self._order_forbids_heating(current)
             and time.monotonic() > self._sending_until
         )
         if bad and not self._not_obeying:
@@ -1137,7 +1146,7 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
                and (order_heats(self._expected_preset) or self._safety_off))
         stale = self._power_stale(power)
         disobey = (power is not None and not stale and power > safety.DISOBEY_POWER_W
-                   and self._expected_preset in (PRESET_OFF, PRESET_FROST_PROTECTION)
+                   and self._order_forbids_heating(current)
                    and now > self._sending_until)
         self._overheat_since = (self._overheat_since or now) if hot else None
         self._disobey_since = (self._disobey_since or now) if disobey else None

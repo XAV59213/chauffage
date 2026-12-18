@@ -15,6 +15,11 @@ from custom_components.electric_heater.hysteresis import (
     regulate_preset,
     should_heat,
 )
+from custom_components.electric_heater.safety import (
+    FROST_DISOBEY_MARGIN,
+    FROST_HOLD_FLOOR,
+    order_forbids_heating,
+)
 from custom_components.electric_heater.season import in_date_season
 from custom_components.electric_heater.temps import clean_setpoints, round_temp
 
@@ -47,6 +52,41 @@ def test_above_frost_and_invalid_target() -> None:
     assert regulate_preset(PRESET_COMFORT, 21, 20, above=PRESET_FROST_PROTECTION) == PRESET_FROST_PROTECTION
     assert regulate_preset(PRESET_COMFORT, 21, 20, above=PRESET_ECO) == PRESET_OFF
     assert regulate_preset(PRESET_COMFORT, 15, 0) == PRESET_OFF
+
+
+def test_off_forbids_heating_at_any_temperature() -> None:
+    assert order_forbids_heating(PRESET_OFF, 5.0, 7.0)
+    assert order_forbids_heating(PRESET_OFF, 7.5, 7.5)
+    assert order_forbids_heating(PRESET_OFF, None, 7.0)
+    assert order_forbids_heating(PRESET_OFF, 22.0, None)
+
+
+def test_comfort_and_eco_may_heat() -> None:
+    assert not order_forbids_heating(PRESET_COMFORT, 22.0, 7.0)
+    assert not order_forbids_heating(PRESET_ECO, 10.0, 7.0)
+    assert not order_forbids_heating(None, 7.5, 7.0)
+
+
+def test_frost_heating_near_setpoint_is_allowed() -> None:
+    """Issue #107 : ~7,5 °C, le radiateur maintient le hors-gel."""
+    assert not order_forbids_heating(PRESET_FROST_PROTECTION, 7.5, 7.0)
+    assert not order_forbids_heating(PRESET_FROST_PROTECTION, 7.5, 7.5)
+    # Consigne HA sous le plancher réel : on ne signale pas la chauffe à 7,5 °C.
+    assert not order_forbids_heating(PRESET_FROST_PROTECTION, 7.5, 5.0)
+    # Sonde absente : ne pas couper la protection hors-gel.
+    assert not order_forbids_heating(PRESET_FROST_PROTECTION, None, 7.0)
+    assert not order_forbids_heating(PRESET_FROST_PROTECTION, "unavailable", 7.0)
+
+
+def test_frost_heating_when_room_is_warm_is_forbidden() -> None:
+    ceiling = FROST_HOLD_FLOOR + FROST_DISOBEY_MARGIN
+    assert not order_forbids_heating(PRESET_FROST_PROTECTION, ceiling, 7.0)
+    assert order_forbids_heating(PRESET_FROST_PROTECTION, ceiling + 0.1, 7.0)
+    # Pièce déjà tempérée : ce n'est plus du hors-gel.
+    assert order_forbids_heating(PRESET_FROST_PROTECTION, 19.0, 7.0)
+    high = 15.0 + FROST_DISOBEY_MARGIN
+    assert not order_forbids_heating(PRESET_FROST_PROTECTION, 16.0, 15.0)
+    assert order_forbids_heating(PRESET_FROST_PROTECTION, high + 0.1, 15.0)
 
 
 def test_should_heat_and_orders() -> None:

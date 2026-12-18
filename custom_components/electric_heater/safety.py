@@ -9,7 +9,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .const import CONF_NOTIFY_SERVICE, DOMAIN
+from .const import CONF_NOTIFY_SERVICE, DOMAIN, PRESET_FROST_PROTECTION, PRESET_OFF
 from .fil_pilote import central_option
 
 _LOGGER = logging.getLogger("custom_components.electric_heater")
@@ -22,6 +22,13 @@ DEFAULT_OVERHEAT_MARGIN = 2.0
 DEFAULT_UNSTABLE_COUNT = 5
 OVERHEAT_DELAY = 180
 DISOBEY_POWER_W = 10
+# Plancher hors-gel d'un radiateur à fil pilote (~7 °C). La consigne HA peut
+# descendre à 5 °C : on ne la suit pas en dessous de ce plancher, sinon une
+# chauffe normale vers 7 °C serait prise pour une désobéissance.
+FROST_HOLD_FLOOR = 7.0
+# Sonde de pièce ≠ sonde du radiateur, plus l'hystérésis du hors-gel.
+# En dessous de consigne + cette marge, la puissance maintient le hors-gel.
+FROST_DISOBEY_MARGIN = 5.0
 OVERHEAT_RATE = 1800
 UNSTABLE_RATE = 6 * 3600
 UNSTABLE_WINDOW = 3600
@@ -49,6 +56,37 @@ def unstable_count(hass: HomeAssistant, central_id: str | None = None) -> int:
         return int(central_option(hass, CONF_UNSTABLE_COUNT, DEFAULT_UNSTABLE_COUNT, central_id))
     except (TypeError, ValueError):
         return DEFAULT_UNSTABLE_COUNT
+
+
+def _temperature(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def order_forbids_heating(preset: str | None, current: Any, frost_target: Any = None) -> bool:
+    """L'ordre fil pilote interdit-il une chauffe dans ces conditions ?
+
+    Arrêt : oui, quelle que soit la température de la pièce.
+    Hors-gel : non près de la consigne. Le radiateur régule lui-même et
+    consomme pour tenir le hors-gel (souvent autour de 7 °C). La chauffe
+    n'est anormale que si la pièce est nettement au-dessus de cette consigne.
+    Sans température valide, on ne force pas l'arrêt : ce serait couper la
+    protection hors-gel. Les autres ordres ont le droit de chauffer.
+    """
+    if preset == PRESET_OFF:
+        return True
+    if preset != PRESET_FROST_PROTECTION:
+        return False
+    room = _temperature(current)
+    if room is None:
+        return False
+    frost = _temperature(frost_target)
+    if frost is None or frost <= 0:
+        frost = FROST_HOLD_FLOOR
+    else:
+        frost = max(frost, FROST_HOLD_FLOOR)
+    return room > frost + FROST_DISOBEY_MARGIN
 
 
 def clamp_target(hass: HomeAssistant, value: Any, central_id: str | None = None) -> Any:
