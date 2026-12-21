@@ -99,7 +99,10 @@
   /** Vue « Par année » : totaux par année civile (récente → ancienne, seulement celles avec des données). */
   function buildYears(data, active, result, range) {
     const res = result || {};
-    const energyIds = data.buildings.map((b) => b.energyStatId).filter(Boolean);
+    const energyIds = data.buildings.flatMap((b) => {
+      const ids = b.rooms.map((r) => r.kwhStatId);
+      return ids.length && ids.every(Boolean) ? ids : [b.energyStatId];
+    }).filter(Boolean);
     const heatIds = data.buildings.map((b) => b.heatStatId).filter(Boolean);
     const sumSeries = (ids) => {
       const out = range.buckets.map(() => null);
@@ -363,6 +366,23 @@
     return { total: found ? Math.max(0, total) : null, series: series.map((x) => Math.max(0, x)) };
   }
 
+  /**
+   * Énergie d'un bâtiment sur la période : somme des compteurs des pièces quand chaque pièce en a un.
+   * Le total « maison » (total_increasing) a pu être vu comme remis à zéro au redémarrage par le recorder
+   * (faux « change » de plusieurs milliers de kWh) : on ne s'en sert qu'en repli.
+   */
+  function buildingEnergy(b, res, range) {
+    const ids = b.rooms.map((r) => r.kwhStatId);
+    if (ids.length && ids.every(Boolean)) {
+      const parts = ids.map((id) => (res[id] ? aggregateStat(res[id], range) : null)).filter(Boolean);
+      if (!parts.length) return null;
+      const series = range.buckets.map((_, i) => parts.reduce((a, p) => a + (p.series[i] || 0), 0));
+      const totals = parts.map((p) => p.total).filter((v) => v !== null);
+      return { total: totals.length ? totals.reduce((a, v) => a + v, 0) : null, series };
+    }
+    return b.energyStatId && res[b.energyStatId] ? aggregateStat(res[b.energyStatId], range) : null;
+  }
+
   /** Construit le modèle d'historique à partir de la réponse recorder/statistics_during_period. */
   function buildHistory(data, active, result, range) {
     const res = result || {};
@@ -380,12 +400,12 @@
     const bldKwh = [];
     const bldHeat = [];
     for (const b of data.buildings) {
-      const k = by(b.energyStatId);
+      const k = buildingEnergy(b, res, range);
       if (k && k.total !== null) bldKwh.push([b.name, k.total]);
       const h = by(b.heatStatId);
       if (h && h.total !== null) bldHeat.push([b.name, h.total]);
     }
-    const timeline = by(active.energyStatId);
+    const timeline = buildingEnergy(active, res, range);
     const heatTimeline = by(active.heatStatId);
     const empty = !roomKwh.length && !roomHeat.length && !bldKwh.length && !(timeline && timeline.total !== null);
     const sum = (arr) => (arr.length ? arr.reduce((a, x) => a + x[1], 0) : null);
@@ -855,7 +875,7 @@
     const PERIOD_KPI = { day: "aujourd'hui", week: "7 derniers jours", month: "30 derniers jours", year: "12 derniers mois" }[period] || "aujourd'hui";
     const hm = opts.history && opts.history.model;
     const pending = opts.history && opts.history.loading && !hm;
-    const pv = (dayVal, fromModel) => (period === "day" ? (hm && fromModel !== null && fromModel !== undefined ? fromModel : dayVal) : hm ? fromModel ?? null : pending ? undefined : null);
+    const pv = (dayVal, fromModel) => (period === "day" ? (dayVal !== null && dayVal !== undefined ? dayVal : fromModel ?? null) : hm ? fromModel ?? null : pending ? undefined : null);
     const fmtP = (v, fn) => (v === undefined ? "…" : fn(v));
     const { buildings, global } = data;
     if (!buildings.length) {
@@ -1785,6 +1805,7 @@
   ElectricHeaterPanel.aggregateStat = aggregateStat;
   ElectricHeaterPanel.buildHistory = buildHistory;
   ElectricHeaterPanel.buildYears = buildYears;
+  ElectricHeaterPanel.buildingEnergy = buildingEnergy;
   ElectricHeaterPanel.statIdsFor = statIdsFor;
   ElectricHeaterPanel.logIdsFor = logIdsFor;
   ElectricHeaterPanel.renderLog = renderLog;

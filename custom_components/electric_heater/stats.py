@@ -280,6 +280,20 @@ class CentralStatSensor(CentralEntity, SensorEntity):
         meter = day.attributes.get("compteur")
         return _kwh(self.hass.states.get(meter)) if meter else None
 
+    def _meter_linked(self, est_eid: str) -> bool:
+        """Un compteur réel est lié à la pièce (même s'il est momentanément illisible)."""
+        if self._kind == "time" or self._daily:
+            return False
+        reg = er.async_get(self.hass)
+        est = reg.async_get(est_eid)
+        if not est or not est.config_entry_id:
+            return False
+        day_eid = reg.async_get_entity_id(
+            "sensor", DOMAIN, f"electric_heater_room_{est.config_entry_id}_compteur_jour"
+        )
+        day = self.hass.states.get(day_eid) if day_eid else None
+        return bool(day and day.attributes.get("compteur"))
+
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(async_track_time_interval(self.hass, self._update, _TICK))
         self._update()
@@ -287,16 +301,25 @@ class CentralStatSensor(CentralEntity, SensorEntity):
     @callback
     def _update(self, _now: datetime | None = None) -> None:
         detail: dict[str, float] = {}
-        for eid, name in self._sources().items():
+        sources = self._sources()
+        for eid, name in sources.items():
             real = self._metered(eid)
             if real is not None:
                 detail[name] = round(real, 3)
                 continue
+            if self._meter_linked(eid):
+                continue  # compteur lié mais illisible : surtout pas l'estimation à la place
             st = self.hass.states.get(eid)
             try:
                 detail[name] = round(float(st.state), 3)  # type: ignore[union-attr]  # levée attrapée volontairement
             except (AttributeError, TypeError, ValueError):
                 continue
+        if not self._daily and len(detail) < len(sources):
+            # Total cumulé (total_increasing) : une source pas encore chargée (redémarrage) ferait baisser la
+            # somme, et le recorder y verrait une remise à zéro (faux « change » de plusieurs milliers de kWh).
+            # On garde la dernière valeur complète, ou « inconnu » tant qu'on n'en a pas.
+            self.async_write_ha_state()
+            return
         self._detail = detail
         self._attr_native_value = round(sum(detail.values()), 3)
         if self._daily:
@@ -333,6 +356,7 @@ class CentralMeteredEnergySensor(CentralEntity, SensorEntity):
     def _update(self, _now: datetime | None = None) -> None:
         detail: dict[str, float] = {}
         links: dict[str, str] = {}
+        missing = False
         for entry in iter_room_entries(self.hass, self.central_id):
             eid = room_energy_sensor(self.hass, entry)
             if not eid:
@@ -343,11 +367,17 @@ class CentralMeteredEnergySensor(CentralEntity, SensorEntity):
             try:
                 value = float(st.state)  # type: ignore[union-attr]  # levée attrapée volontairement
             except (AttributeError, TypeError, ValueError):
+                missing = True
                 continue
             if (st.attributes.get("unit_of_measurement") or "") == "Wh":  # type: ignore[union-attr]  # levée attrapée volontairement
                 value /= 1000
             detail[name] = round(value, 3)
-        self._detail, self._links = detail, links
+        self._links = links
+        if missing:
+            # Compteur indisponible : pas de somme partielle (fausse remise à zéro côté statistiques).
+            self.async_write_ha_state()
+            return
+        self._detail = detail
         self._attr_native_value = round(sum(detail.values()), 3) if detail else None
         self.async_write_ha_state()
 
