@@ -246,7 +246,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElectricHeaterConfigEntr
         await _ensure_building(hass, entry)
         _adopt_rooms(hass, entry)
         _sync_orphan_issues(hass)
-        await async_sync_panel(hass)
+        await async_sync_panel(hass, including_entry=entry)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 

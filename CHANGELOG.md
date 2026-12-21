@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Correctif : le panneau latéral « Chauffage » n'apparaissait pas après le démarrage (l'entrée du central en cours de setup était ignorée et le panneau était aussitôt retiré).
+
 ## 3.3.1
 
 - Correctif : plus d'erreur « Unable to remove unknown job listener » au déchargement ou au rechargement après le démarrage de Home Assistant (écouteur `homeassistant_started` des notifications remplacé par `async_at_started`).

@@ -8,6 +8,7 @@ from pathlib import Path
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig  # type: ignore[attr-defined]  # réexport HA non déclaré
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from ..building import default_central
@@ -125,10 +126,22 @@ async def async_register_panel(
     return True
 
 
-async def async_sync_panel(hass: HomeAssistant, *, excluding_entry_id: str | None = None) -> None:
-    """Synchronise le panneau latéral avec le thermostat central principal chargé."""
+async def async_sync_panel(
+    hass: HomeAssistant,
+    *,
+    excluding_entry_id: str | None = None,
+    including_entry: ConfigEntry | None = None,
+) -> None:
+    """Synchronise le panneau latéral avec le thermostat central principal chargé.
+
+    `including_entry` : entrée en cours de setup, pas encore renvoyée par
+    `async_loaded_entries` (sinon le panneau serait retiré au démarrage).
+    """
+    loaded = list(hass.config_entries.async_loaded_entries(DOMAIN))
+    if including_entry is not None and all(e.entry_id != including_entry.entry_id for e in loaded):
+        loaded.append(including_entry)
     loaded_centrals = [
-        e for e in hass.config_entries.async_loaded_entries(DOMAIN)
+        e for e in loaded
         if e.data.get("type") == CENTRAL and e.entry_id != excluding_entry_id
     ]
     if not loaded_centrals:
