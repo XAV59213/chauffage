@@ -42,7 +42,7 @@ def test_panel_uses_statistics_and_logbook_websockets() -> None:
     js = PANEL_JS.read_text(encoding="utf-8")
     assert "recorder/statistics_during_period" in js
     assert "logbook/get_events" in js
-    for label in ("Aujourd'hui", "Semaine", "Mois", "Année", "Journal d'activité", "Voir plus"):
+    for label in ("Aujourd'hui", "7 jours", "30 jours", "12 mois", "data-chart-period", "Par année", "data-chart-year", "Journal d'activité", "Voir plus"):
         assert label in js
 
 def test_panel_period_is_not_persisted() -> None:

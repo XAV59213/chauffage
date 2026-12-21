@@ -85,10 +85,55 @@
   // ---------- Historique (statistiques longue durée) & journal ----------
   const PERIODS = [
     { id: "day", label: "Aujourd'hui" },
-    { id: "week", label: "Semaine" },
-    { id: "month", label: "Mois" },
-    { id: "year", label: "Année" },
+    { id: "week", label: "7 jours" },
+    { id: "month", label: "30 jours" },
+    { id: "year", label: "12 mois" },
   ];
+  const CHART_PERIODS = PERIODS.concat([{ id: "years", label: "Par année" }]);
+
+  function yearRange(year) {
+    const start = new Date(year, 0, 1);
+    return { period: "years", statPeriod: "month", start, end: new Date(year + 1, 0, 1), stop: new Date(year + 1, 0, 1).getTime(), buckets: [{ t: start.getTime(), label: String(year) }] };
+  }
+
+  /** Vue « Par année » : totaux par année civile (récente → ancienne, seulement celles avec des données). */
+  function buildYears(data, active, result, range) {
+    const res = result || {};
+    const energyIds = data.buildings.map((b) => b.energyStatId).filter(Boolean);
+    const heatIds = data.buildings.map((b) => b.heatStatId).filter(Boolean);
+    const sumSeries = (ids) => {
+      const out = range.buckets.map(() => null);
+      for (const id of ids) {
+        const agg = aggregateStat(res[id], range);
+        (res[id] || []).forEach((row) => {
+          const t = _ts(row.start);
+          let idx = -1;
+          for (let i = 0; i < range.buckets.length; i++) if (t !== null && t >= range.buckets[i].t) idx = i;
+          if (idx >= 0 && Number.isFinite(Number(row.change)) && out[idx] === null) out[idx] = 0;
+        });
+        agg.series.forEach((v, i) => { if (out[i] !== null) out[i] += v; });
+      }
+      return out;
+    };
+    const kwh = sumSeries(energyIds);
+    const heat = sumSeries(heatIds);
+    return range.buckets
+      .map((b, i) => ({ year: b.year || Number(b.label), kwh: kwh[i], heat: heat[i] }))
+      .filter((y) => y.kwh !== null || y.heat !== null)
+      .sort((a, b) => b.year - a.year);
+  }
+
+  function renderYears(years, selected, formatKwh, formatHeat) {
+    const max = Math.max(...years.map((y) => y.kwh || 0), 0.001);
+    const rows = years
+      .map((y) => {
+        const pct = Math.max(4, Math.round(((y.kwh || 0) / max) * 100));
+        return '<button class="year-row' + (y.year === selected ? " active" : "") + '" data-chart-year="' + y.year + '"><span class="year-lbl">' + y.year + '</span><span class="bar-track"><span class="bar-fill fill-energy" style="width:' + pct + '%"></span></span><span class="year-val">' + esc(formatKwh(y.kwh || 0)) + '<small>' + esc(y.heat !== null ? formatHeat(y.heat) : "") + "</small></span></button>";
+      })
+      .join("");
+    return '<div class="card chart-card chart-wide"><div class="card-title">📆 Consommation par année <span class="muted">· touchez une année pour le détail</span></div><div class="year-list">' + rows + "</div></div>";
+  }
+
   const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
   const DAYS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
   const LOG_DOMAINS = ["climate", "select", "switch", "binary_sensor"];
@@ -108,19 +153,22 @@
     const buckets = [];
     let start;
     let statPeriod;
-    if (period === "year") {
+    if (period === "years") {
+      // Années civiles : statistiques mensuelles regroupées par année (10 dernières années).
       statPeriod = "month";
-      start = new Date(now.getFullYear(), 0, 1);
+      start = new Date(now.getFullYear() - 9, 0, 1);
+      for (let y = now.getFullYear() - 9; y <= now.getFullYear(); y++) buckets.push({ t: new Date(y, 0, 1).getTime(), label: String(y), year: y });
+    } else if (period === "year") {
+      statPeriod = "month";
+      start = new Date(now.getFullYear(), now.getMonth() - 11, 1);
       for (let i = 0; i < 12; i++) {
         const d = new Date(start.getFullYear(), start.getMonth() + i, 1);
         buckets.push({ t: d.getTime(), label: MONTHS[d.getMonth()] });
       }
     } else if (period === "week" || period === "month") {
       statPeriod = "day";
-      const n = period === "week" ? 7 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-      start = period === "week"
-        ? new Date(mid.getFullYear(), mid.getMonth(), mid.getDate() - ((mid.getDay() + 6) % 7))
-        : new Date(now.getFullYear(), now.getMonth(), 1);
+      const n = period === "week" ? 7 : 30;
+      start = new Date(mid.getFullYear(), mid.getMonth(), mid.getDate() - (n - 1));
       for (let i = 0; i < n; i++) {
         const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
         buckets.push({ t: d.getTime(), label: period === "week" ? DAYS[d.getDay()] : String(d.getDate()) });
@@ -147,6 +195,10 @@
     for (const row of rows || []) {
       const v = Number(row.change);
       if (!Number.isFinite(v)) continue;
+      if (range.stop !== undefined) {
+        const rt = _ts(row.start);
+        if (rt === null || rt < range.start.getTime() || rt >= range.stop) continue;
+      }
       found = true;
       total += v;
       const t = _ts(row.start);
@@ -594,7 +646,7 @@
   function renderPanelHtml(data, activeBuildingId, opts = {}) {
     const { narrow = false, title = "Chauffage" } = opts;
     const period = opts.period || "day";
-    const PERIOD_KPI = { day: "aujourd'hui", week: "cette semaine", month: "ce mois", year: "cette année" }[period] || "aujourd'hui";
+    const PERIOD_KPI = { day: "aujourd'hui", week: "7 derniers jours", month: "30 derniers jours", year: "12 derniers mois" }[period] || "aujourd'hui";
     const hm = opts.history && opts.history.model;
     const pending = opts.history && opts.history.loading && !hm;
     const pv = (dayVal, fromModel) => (period === "day" ? (hm && fromModel !== null && fromModel !== undefined ? fromModel : dayVal) : hm ? fromModel ?? null : pending ? undefined : null);
@@ -869,12 +921,13 @@
       renderBars("Temps de chauffe du jour par bâtiment", "🔥", bldHeatEntries, fmtDuration, "fill-heat"),
     ].filter(Boolean);
 
-    const periodBtns = '<div class="seg" role="tablist">' + PERIODS.map((p) => '<button class="seg-btn' + (p.id === period ? " active" : "") + '" data-period="' + p.id + '">' + p.label + "</button>").join("") + "</div>";
-    const PLABEL = { day: "du jour", week: "de la semaine", month: "du mois", year: "de l'année" }[period];
+    const cPeriod = opts.chartPeriod || period;
+    const periodBtns = '<div class="seg" role="tablist" aria-label="Période de la répartition">' + CHART_PERIODS.map((p) => '<button class="seg-btn' + (p.id === cPeriod ? " active" : "") + '" data-chart-period="' + p.id + '">' + p.label + "</button>").join("") + "</div>";
+    const PLABEL = { day: "du jour", week: "des 7 derniers jours", month: "des 30 derniers jours", year: "des 12 derniers mois", years: "par année" }[cPeriod];
     let chartBlocks = charts;
-    const h = opts.history;
+    const h = opts.chartHistory || opts.history;
     let note = "";
-    if (period !== "day" || (h && h.model && !h.model.empty)) {
+    if (cPeriod !== "day" || (h && h.model && !h.model.empty)) {
       if (!h || (h.loading && !h.model)) {
         chartBlocks = ['<div class="card chart-card chart-wide"><div class="empty-mini">Chargement des statistiques…</div></div>'];
       } else if (h.error) {
@@ -882,20 +935,32 @@
       } else if (!h.model || h.model.empty) {
         chartBlocks = ['<div class="card chart-card chart-wide hist-empty"><div class="empty-ico">📊</div><div><b>Pas encore de statistiques pour cette période</b><br><span class="muted">Home Assistant calcule les statistiques longue durée chaque heure à partir des capteurs de consommation et de temps de chauffe. Revenez un peu plus tard.</span></div></div>'];
       } else {
-        const m = h.model;
-        const range = h.range;
-        chartBlocks = [
-          renderTimeline("Consommation " + PLABEL + " · " + active.name, "📈", range, m.timeline && m.timeline.series, fmtKwh, "fill-energy"),
-          renderBars("Consommation " + PLABEL + " par pièce · " + active.name, "⚡", m.roomKwh, fmtKwh, "fill-energy"),
-          renderBars("Temps de chauffe " + PLABEL + " par pièce · " + active.name, "⏱", m.roomHeat, fmtDuration, "fill-heat"),
-          m.bldKwh.length > 1 || buildings.length > 1 ? renderBars("Consommation " + PLABEL + " par bâtiment", "🏠", m.bldKwh, fmtKwh, "fill-bld") : "",
-          m.bldHeat.length > 1 ? renderBars("Temps de chauffe " + PLABEL + " par bâtiment", "🔥", m.bldHeat, fmtDuration, "fill-heat") : "",
+        let m = h.model;
+        let range = h.range;
+        let yearsHtml = "";
+        let PL = PLABEL;
+        if (cPeriod === "years") {
+          const years = buildYears(data, active, h.result, range);
+          const sel = years.some((y) => y.year === opts.chartYear) ? opts.chartYear : years.length ? years[0].year : null;
+          yearsHtml = years.length ? renderYears(years, sel, fmtKwh, fmtDuration) : "";
+          if (sel !== null) {
+            range = yearRange(sel);
+            m = buildHistory(data, active, h.result, range);
+            PL = "en " + sel;
+          }
+        }
+        chartBlocks = [yearsHtml,
+          cPeriod === "years" ? "" : renderTimeline("Consommation " + PL + " · " + active.name, "📈", range, m.timeline && m.timeline.series, fmtKwh, "fill-energy"),
+          renderBars("Consommation " + PL + " par pièce · " + active.name, "⚡", m.roomKwh, fmtKwh, "fill-energy"),
+          renderBars("Temps de chauffe " + PL + " par pièce · " + active.name, "⏱", m.roomHeat, fmtDuration, "fill-heat"),
+          m.bldKwh.length > 1 || buildings.length > 1 ? renderBars("Consommation " + PL + " par bâtiment", "🏠", m.bldKwh, fmtKwh, "fill-bld") : "",
+          m.bldHeat.length > 1 ? renderBars("Temps de chauffe " + PL + " par bâtiment", "🔥", m.bldHeat, fmtDuration, "fill-heat") : "",
         ].filter(Boolean);
-        if (period === "day") chartBlocks = chartBlocks.concat(charts.slice(1).filter((c) => c.includes("Temps de chauffe du jour par pièce") && !m.roomHeat.length));
+        if (cPeriod === "day") chartBlocks = chartBlocks.concat(charts.slice(1).filter((c) => c.includes("Temps de chauffe du jour par pièce") && !m.roomHeat.length));
       }
     }
     if (!chartBlocks.length) chartBlocks = ['<div class="card chart-card chart-wide"><div class="empty-mini">Aucune donnée de consommation pour le moment.</div></div>'];
-    const chartsHtml = '<section class="section"><div class="section-head"><h2>Répartition & Historique <span class="muted">· ' + esc(PERIOD_KPI) + "</span></h2></div>" + note + '<div class="charts-grid">' + chartBlocks.join("") + "</div></section>";
+    const chartsHtml = '<section class="section"><div class="section-head"><h2>Répartition & Historique</h2>' + periodBtns + "</div>" + note + '<div class="charts-grid">' + chartBlocks.join("") + "</div></section>";
     const logHtml = renderLog(data, opts.log, opts.logFilter || "all", opts.logLimit || 15);
 
     return `
@@ -934,7 +999,16 @@
     .period-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 14px; border-radius: 16px; background: var(--card-background-color, #fff); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
     .period-lbl { font-weight: 700; font-size: 14px; }
     .seg-main .seg-btn { font-size: 14px; padding: 8px 16px; }
-    .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--secondary-background-color, rgba(128,128,128,0.14)); }
+    .year-list { display: flex; flex-direction: column; gap: 6px; }
+    .year-row { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; width: 100%; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; padding: 8px 10px; border-radius: 12px; cursor: pointer; text-align: left; }
+    .year-row:hover { background: var(--secondary-background-color, rgba(128,128,128,0.10)); }
+    .year-row.active { border-color: var(--primary-color, #0284c7); background: rgba(2,132,199,0.08); }
+    .year-lbl { font-weight: 700; }
+    .year-row .bar-track { display: block; }
+    .year-row .bar-fill { display: block; height: 100%; }
+    .year-val { font-weight: 700; text-align: right; white-space: nowrap; }
+    .year-val small { display: block; font-weight: 500; font-size: 11.5px; color: var(--secondary-text-color, #64748b); }
+    .seg { display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: 999px; background: var(--secondary-background-color, rgba(128,128,128,0.14)); }
     .seg-btn { border: 0; background: transparent; color: var(--secondary-text-color, #64748b); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 999px; cursor: pointer; }
     .seg-btn.active { background: var(--card-background-color, #fff); color: var(--primary-color, #0284c7); box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
     .chart-wide { grid-column: 1 / -1; }
@@ -1234,6 +1308,9 @@
       this._activeBuildingId = null;
       this._lastSig = "";
       this._period = "day";
+      this._chartPeriod = "day";
+      this._chartYear = null;
+      this._hists = {};
       this._hist = null;
       this._log = null;
       this._logFilter = "all";
@@ -1265,8 +1342,19 @@
     _onClick(ev) {
       const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
       if (!btn) return;
+      if (btn.dataset.chartYear) {
+        this._chartYear = Number(btn.dataset.chartYear);
+        this._render(true);
+        return;
+      }
+      if (btn.dataset.chartPeriod) {
+        this._chartPeriod = btn.dataset.chartPeriod;
+        this._render(true);
+        return;
+      }
       if (btn.dataset.period) {
         this._period = btn.dataset.period;
+        this._chartPeriod = btn.dataset.period;
         this._render(true);
         return;
       }
@@ -1318,17 +1406,19 @@
     }
 
     /** Statistiques longue durée (recorder) pour la période choisie, rafraîchies toutes les 5 min. */
-    _ensureHistory(data) {
+    _ensureHistory(data, period = this._period) {
       if (!this._hass || typeof this._hass.callWS !== "function") return;
       const ids = statIdsFor(data);
       if (!ids.length) return;
-      const key = this._period + "|" + ids.join(",");
+      const key = period + "|" + ids.join(",");
       const now = Date.now();
-      if (this._hist && this._hist.key === key && (this._hist.loading || now - this._hist.at < 300000)) return;
-      const range = periodRange(this._period, new Date(now));
-      const prev = this._hist && this._hist.key === key ? this._hist : null;
+      const cur = this._hists[period];
+      if (cur && cur.key === key && (cur.loading || now - cur.at < 300000)) return;
+      const range = periodRange(period, new Date(now));
+      const prev = cur && cur.key === key ? cur : null;
       const hist = { key, at: now, loading: true, range, result: prev ? prev.result : null, error: null };
-      this._hist = hist;
+      this._hists[period] = hist;
+      if (period === this._period) this._hist = hist;
       this._hass
         .callWS({
           type: "recorder/statistics_during_period",
@@ -1340,7 +1430,7 @@
         })
         .then((res) => { hist.result = res || {}; })
         .catch((err) => { hist.error = (err && (err.message || err.code)) || "erreur"; })
-        .finally(() => { hist.loading = false; hist.at = Date.now(); if (this._hist === hist) this._render(true); });
+        .finally(() => { hist.loading = false; hist.at = Date.now(); if (this._hists[period] === hist) this._render(true); });
     }
 
     /** Journal d'activité (logbook) des entités de l'intégration sur 7 jours, rafraîchi chaque minute. */
@@ -1371,14 +1461,16 @@
       if (!this._activeBuildingId && data.buildings.length) {
         this._activeBuildingId = data.buildings[0].id;
       }
-      this._ensureHistory(data);
+      this._ensureHistory(data, this._period);
+      if (this._chartPeriod !== this._period) this._ensureHistory(data, this._chartPeriod);
       this._ensureLog(data);
       const title = (this._panel && this._panel.title) || "Chauffage";
       const active = data.buildings.find((b) => b.id === this._activeBuildingId) || data.buildings[0];
-      const h = this._hist;
-      const history = h ? { loading: h.loading, error: h.error, range: h.range, model: h.result && active ? buildHistory(data, active, h.result, h.range) : null } : null;
+      const toView = (h) => (h ? { loading: h.loading, error: h.error, range: h.range, result: h.result, model: h.result && active ? buildHistory(data, active, h.result, h.range) : null } : null);
+      const history = toView(this._hists[this._period]);
+      const chartHistory = this._chartPeriod === this._period ? history : toView(this._hists[this._chartPeriod]);
       const html = renderPanelHtml(data, this._activeBuildingId, {
-        narrow: this._narrow, title, period: this._period, history,
+        narrow: this._narrow, title, period: this._period, history, chartPeriod: this._chartPeriod, chartHistory, chartYear: this._chartYear,
         log: this._log, logFilter: this._logFilter, logLimit: this._logLimit,
       });
       if (!force && html === this._lastSig) return;
@@ -1395,6 +1487,7 @@
   ElectricHeaterPanel.periodRange = periodRange;
   ElectricHeaterPanel.aggregateStat = aggregateStat;
   ElectricHeaterPanel.buildHistory = buildHistory;
+  ElectricHeaterPanel.buildYears = buildYears;
   ElectricHeaterPanel.statIdsFor = statIdsFor;
   ElectricHeaterPanel.logIdsFor = logIdsFor;
   ElectricHeaterPanel.renderLog = renderLog;

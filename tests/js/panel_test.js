@@ -205,18 +205,21 @@ const tests = {
     assert.strictEqual(model.empty, false);
     assert.strictEqual(JSON.stringify(model.roomKwh), JSON.stringify([["Salon", 4]]));
     const html = Panel.renderPanelHtml(data, "B1", { period: "week", history: { range, model } });
-    assert.ok(html.includes("Consommation de la semaine"));
-    assert.ok(html.includes("Conso cette semaine"));
-    assert.ok(html.includes("Chauffe cette semaine"));
+    assert.ok(html.includes("Consommation des 7 derniers jours"));
+    assert.ok(html.includes("Conso 7 derniers jours"));
+    assert.ok(html.includes("Chauffe 7 derniers jours"));
+    assert.ok(html.includes('data-chart-period="week"'));
     assert.ok(html.includes("6.00 kWh"), "KPI global = statistiques de la période");
     assert.ok(html.includes("⚡ 4.00 kWh"), "tuile radiateur = statistiques de la période");
     assert.ok(html.includes('class="period-bar"'));
     const mRange = Panel.periodRange("month", now);
-    assert.strictEqual(mRange.buckets.length, 31);
-    assert.strictEqual(mRange.start.getDate(), 1);
-    assert.strictEqual(Panel.periodRange("week", now).start.getDay(), 1, "semaine du lundi");
+    assert.strictEqual(mRange.buckets.length, 30, "30 jours glissants");
+    assert.strictEqual(Panel.periodRange("week", now).start.getDate(), 15, "7 jours glissants");
+    assert.strictEqual(Panel.periodRange("year", now).start.getMonth(), 0);
     const htmlMonth = Panel.renderPanelHtml(data, "B1", { period: "month", history: { loading: true } });
-    assert.ok(htmlMonth.includes("Conso ce mois") && htmlMonth.includes("…"));
+    assert.ok(htmlMonth.includes("Conso 30 derniers jours") && htmlMonth.includes("…"));
+    const htmlSplit = Panel.renderPanelHtml(data, "B1", { period: "day", history: null, chartPeriod: "week", chartHistory: { range, model } });
+    assert.ok(htmlSplit.includes("Conso aujourd'hui") && htmlSplit.includes("Consommation des 7 derniers jours"));
     const htmlDay = Panel.renderPanelHtml(data, "B1", {});
     assert.ok(htmlDay.includes("Conso aujourd'hui") && htmlDay.includes("6.00 kWh"));
     assert.ok(htmlDay.includes('data-period="day" role="tab" aria-selected="true"'));
@@ -228,6 +231,31 @@ const tests = {
     assert.ok(htmlEmpty.includes("Pas encore de statistiques"));
     assert.ok(Panel.renderPanelHtml(data, "B1", { period: "year", history: { loading: true } }).includes("Chargement des statistiques"));
     assert.ok(Panel.renderPanelHtml(data, "B1", { period: "year", history: { error: "boom" } }).includes("boom"));
+  },
+  years_view() {
+    const now = new Date(2026, 11, 21, 11, 30);
+    const range = Panel.periodRange("years", now);
+    assert.strictEqual(range.statPeriod, "month");
+    assert.strictEqual(range.buckets.length, 10);
+    const data = Panel.discoverPanelData(makeHass());
+    const active = data.buildings.find((b) => b.id === "B1");
+    const at = (y, m) => new Date(y, m, 1).getTime();
+    const res = {
+      "sensor.maison_total": [{ start: at(2025, 0), change: 100 }, { start: at(2025, 11), change: 50 }, { start: at(2026, 2), change: 80 }],
+      "sensor.salon_total": [{ start: at(2025, 0), change: 60 }, { start: at(2026, 2), change: 30 }],
+      "sensor.salon_chauffe_total": [{ start: at(2026, 2), change: 12 }],
+    };
+    const years = Panel.buildYears(data, active, res, range);
+    assert.strictEqual(JSON.stringify(years.map((y) => [y.year, y.kwh])), JSON.stringify([[2026, 80], [2025, 150]]), "récente → ancienne, seulement avec données");
+    const html = Panel.renderPanelHtml(data, "B1", { period: "day", chartPeriod: "years", chartHistory: { range, result: res, model: Panel.buildHistory(data, active, res, range) } });
+    assert.ok(html.includes("Consommation par année"));
+    assert.ok(html.includes('data-chart-year="2026"') && html.includes('data-chart-year="2025"'));
+    assert.ok(!html.includes('data-chart-year="2024"'));
+    assert.ok(html.includes("par pièce · Maison") && html.includes("en 2026"));
+    assert.ok(html.includes("30.00 kWh"), "détail pièce 2026");
+    const h2025 = Panel.renderPanelHtml(data, "B1", { chartPeriod: "years", chartYear: 2025, chartHistory: { range, result: res, model: Panel.buildHistory(data, active, res, range) } });
+    assert.ok(h2025.includes("en 2025") && h2025.includes("60.00 kWh"));
+    assert.ok(h2025.includes('data-chart-period="years"'));
   },
   activity_log_filter_and_more() {
     const data = Panel.discoverPanelData(makeHass());
@@ -257,7 +285,15 @@ const tests = {
     assert.strictEqual(el._period, "day", "le panneau s'ouvre sur Aujourd'hui");
     assert.ok(ws.some((m) => m.type === "recorder/statistics_during_period" && m.period === "hour" && m.types[0] === "change"));
     assert.ok(ws.some((m) => m.type === "logbook/get_events" && m.entity_ids.includes("climate.salon")));
+    assert.strictEqual(el._chartPeriod, "day");
+    el._onClick({ target: { closest: () => ({ dataset: { chartPeriod: "week" } }) } });
+    assert.strictEqual(el._period, "day");
+    assert.strictEqual(el._chartPeriod, "week");
+    assert.ok(ws.some((m) => m.period === "day" && m.type === "recorder/statistics_during_period"));
+    el._onClick({ target: { closest: () => ({ dataset: { chartYear: "2025" } }) } });
+    assert.strictEqual(el._chartYear, 2025);
     el._onClick({ target: { closest: () => ({ dataset: { period: "year" } }) } });
+    assert.strictEqual(el._chartPeriod, "year", "la barre du haut déplace aussi la répartition");
     assert.ok(ws.some((m) => m.period === "month"));
     el._onChange({ target: { dataset: { action: "logfilter" }, value: "B1" } });
     assert.strictEqual(el._logFilter, "B1");
