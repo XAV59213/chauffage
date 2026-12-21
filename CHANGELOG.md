@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.4
 
 - Correctif panneau : la consommation par pièce sur 7 jours, 30 jours, 12 mois ou par année affichait 0.00 kWh. Le panneau utilise maintenant le compteur d'énergie réel lié au radiateur au lieu de l'estimation, avec conversion en kWh. Le « Journal d'activité » affichait « Journal indisponible (Unknown error) » : l'identifiant du bâtiment était envoyé au logbook comme une entité. Le vrai message d'erreur s'affiche désormais.
 
