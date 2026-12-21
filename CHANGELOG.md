@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.2
 
 - Correctif : le panneau latéral « Chauffage » n'apparaissait pas après le démarrage (l'entrée du central en cours de setup était ignorée et le panneau était aussitôt retiré).
 
