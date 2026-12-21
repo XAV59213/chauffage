@@ -215,6 +215,18 @@ CONF_POWER = "power"  # puissance du radiateur (W) pour la conso estimée
 # Carte Lovelace native
 CARD_URL_BASE = "/electric_heater"
 CARD_FILENAME = "electric-heater-card.js"
+# Panneau latéral Home Assistant (barre de gauche)
+PANEL_URL_PATH = "chauffage"
+PANEL_FILENAME = "electric-heater-panel.js"
+PANEL_COMPONENT_NAME = "electric-heater-panel"
+PANEL_ICON = "mdi:radiator"
+CONF_PANEL_ENABLED = "panel_enabled"
+DEFAULT_PANEL_ENABLED = True
+CONF_PANEL_TITLE = "panel_title"
+DEFAULT_PANEL_TITLE = "Chauffage"
+CONF_PANEL_ADMIN_ONLY = "panel_admin_only"
+DEFAULT_PANEL_ADMIN_ONLY = False
+
 
 # Options vides typées (remplace `entry.options or {}` pour mypy, même comportement).
 from types import MappingProxyType as _MappingProxyType  # noqa: E402

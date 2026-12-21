@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Panneau latéral « Chauffage »** dans la barre gauche de Home Assistant (icône `mdi:radiator`), enregistré automatiquement via `panel_custom` : vue globale (pièces en chauffe, temps de chauffe, consommation jour et totale, alertes actives), onglets multi-bâtiments, contrôle complet du thermostat central, interrupteur Mode Vacances avec date de fin, présence, calendrier, saison, grille des radiateurs avec contrôles rapides (`motif_ordre`, repli non supporté, fenêtres, sondes) et barres de répartition par pièce et par bâtiment. Compatible thème clair/sombre et responsive mobile/PC. Options sur le central : afficher/masquer (`panel_enabled`, actif par défaut), titre (`panel_title`) et accès réservé aux administrateurs (`panel_admin_only`).
+
 ## 3.2.2
 
 - **Éco régulé sur sa consigne** (option activée par défaut sur le thermostat central, `regulate_eco`) : en mode Éco (calendrier inactif, absence ou choix manuel), l'ordre Éco est envoyé sous `consigne_eco - 0,5 °C` et Arrêt au-dessus de `consigne_eco`, sans jamais remonter en Confort. Désactivable si la régulation Éco est déjà gérée par l'abaissement interne des radiateurs.

@@ -14,8 +14,9 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 @pytest.fixture(autouse=True)
 def no_card():
     """La carte Lovelace a besoin du serveur HTTP : on la neutralise."""
-    with patch(
-        "custom_components.electric_heater.async_register_card", AsyncMock()
+    with (
+        patch("custom_components.electric_heater.async_register_card", AsyncMock()),
+        patch("custom_components.electric_heater.async_sync_panel", AsyncMock()),
     ):
         yield
 
@@ -23,5 +24,5 @@ def no_card():
 @pytest.fixture(autouse=True)
 def fake_frontend(hass):
     """frontend/http (carte Lovelace) inutiles en test : marqués comme chargés."""
-    hass.config.components.update({"http", "frontend"})
+    hass.config.components.update({"http", "frontend", "panel_custom"})
     yield

@@ -68,8 +68,14 @@ from .const import (
     CONF_PRESENCE_ENTITIES,
     CONF_PRESENCE_SENSOR,
     CONF_REGULATE_ECO,
+    CONF_PANEL_ADMIN_ONLY,
+    CONF_PANEL_ENABLED,
+    CONF_PANEL_TITLE,
     CONF_VACATION_END_DATE,
     CONF_VACATION_MODE,
+    DEFAULT_PANEL_ADMIN_ONLY,
+    DEFAULT_PANEL_ENABLED,
+    DEFAULT_PANEL_TITLE,
     DEFAULT_AWAY_DELAY,
     DEFAULT_REGULATE_ECO,
     DEFAULT_VACATION_MODE,
@@ -372,6 +378,18 @@ def _central_schema(defaults: dict[str, Any] | None = None, hass: HomeAssistant 
                 description={"suggested_value": d.get(CONF_VACATION_END_DATE) or ""},
             ): selector.TextSelector(),
             vol.Required(
+                CONF_PANEL_ENABLED,
+                default=d.get(CONF_PANEL_ENABLED, DEFAULT_PANEL_ENABLED),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_PANEL_TITLE,
+                default=d.get(CONF_PANEL_TITLE, DEFAULT_PANEL_TITLE),
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_PANEL_ADMIN_ONLY,
+                default=d.get(CONF_PANEL_ADMIN_ONLY, DEFAULT_PANEL_ADMIN_ONLY),
+            ): selector.BooleanSelector(),
+            vol.Required(
                 CONF_ABOVE_TARGET_MODE,
                 default=(d.get(CONF_ABOVE_TARGET_MODE) if d.get(CONF_ABOVE_TARGET_MODE) in ABOVE_TARGET_MODES else DEFAULT_ABOVE_TARGET_MODE),
             ): _ABOVE_TARGET_MODE,
@@ -662,6 +680,16 @@ class ElectricHeaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_VACATION_END_DATE: str(
                             user_input.get(CONF_VACATION_END_DATE) or ""
                         ).strip(),
+                        CONF_PANEL_ENABLED: bool(
+                            user_input.get(CONF_PANEL_ENABLED, DEFAULT_PANEL_ENABLED)
+                        ),
+                        CONF_PANEL_TITLE: (
+                            str(user_input.get(CONF_PANEL_TITLE) or DEFAULT_PANEL_TITLE).strip()
+                            or DEFAULT_PANEL_TITLE
+                        ),
+                        CONF_PANEL_ADMIN_ONLY: bool(
+                            user_input.get(CONF_PANEL_ADMIN_ONLY, DEFAULT_PANEL_ADMIN_ONLY)
+                        ),
                         CONF_PRESENCE_AWAY_MODE: user_input.get(
                             CONF_PRESENCE_AWAY_MODE, PRESET_ECO
                         ),

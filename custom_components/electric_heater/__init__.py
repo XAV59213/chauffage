@@ -37,7 +37,7 @@ from .building import (
     thermostat_of,
 )
 from .fil_pilote import windows_from_entry
-from .frontend import async_register_card
+from .frontend import async_register_card, async_sync_panel
 from .temps import clean_setpoints
 from .notifications import HeaterNotifier
 
@@ -246,6 +246,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElectricHeaterConfigEntr
         await _ensure_building(hass, entry)
         _adopt_rooms(hass, entry)
         _sync_orphan_issues(hass)
+        await async_sync_panel(hass)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 
@@ -317,6 +318,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ElectricHeaterConfigEnt
     if unloaded:
         for key in _CHECKED_SOURCES:
             ir.async_delete_issue(hass, DOMAIN, f"missing_{key}_{entry.entry_id}")
+        if entry.data.get("type") == CENTRAL:
+            await async_sync_panel(hass, excluding_entry_id=entry.entry_id)
     return unloaded
 
 

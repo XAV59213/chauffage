@@ -57,7 +57,10 @@
           "vacation_mode": "Vacation mode order",
           "vacation_end_date": "Vacation end date (optional, YYYY-MM-DD)",
           "presence_entities": "Persons or groups for away detection (optional)",
-          "away_delay": "Delay before house is considered empty (min)"
+          "away_delay": "Delay before house is considered empty (min)",
+          "panel_enabled": "Show Chauffage sidebar panel",
+          "panel_title": "Sidebar panel title",
+          "panel_admin_only": "Sidebar panel restricted to administrators"
         }
       },
       "room": {
@@ -115,7 +118,10 @@
           "vacation_mode": "Vacation mode order",
           "vacation_end_date": "Vacation end date (optional, YYYY-MM-DD)",
           "presence_entities": "Persons or groups for away detection (optional)",
-          "away_delay": "Delay before house is considered empty (min)"
+          "away_delay": "Delay before house is considered empty (min)",
+          "panel_enabled": "Show Chauffage sidebar panel",
+          "panel_title": "Sidebar panel title",
+          "panel_admin_only": "Sidebar panel restricted to administrators"
         }
       },
       "reconfigure_room": {
@@ -211,7 +217,10 @@
           "vacation_mode": "Vacation mode order",
           "vacation_end_date": "Vacation end date (optional, YYYY-MM-DD)",
           "presence_entities": "Persons or groups for away detection (optional)",
-          "away_delay": "Delay before house is considered empty (min)"
+          "away_delay": "Delay before house is considered empty (min)",
+          "panel_enabled": "Show Chauffage sidebar panel",
+          "panel_title": "Sidebar panel title",
+          "panel_admin_only": "Sidebar panel restricted to administrators"
         }
       },
       "room": {
