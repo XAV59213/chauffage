@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.core import Context, Event, State
 from datetime import datetime
@@ -44,8 +44,20 @@ from .const import (
     CONF_CALENDAR_OFF_MODE,
     CONF_CALENDAR_ON_MODE,
     CONF_HEATING_CALENDAR,
+    CONF_AWAY_DELAY,
     CONF_PRESENCE_AWAY_MODE,
+    CONF_PRESENCE_ENTITIES,
     CONF_PRESENCE_SENSOR,
+    CONF_REGULATE_ECO,
+    CONF_VACATION_END_DATE,
+    CONF_VACATION_MODE,
+    DEFAULT_AWAY_DELAY,
+    DEFAULT_REGULATE_ECO,
+    DEFAULT_VACATION_MODE,
+    SIGNAL_VACATION_CHANGED,
+    VACATION_MODE_FROST,
+    VACATION_MODE_OFF_GUARD,
+    VACATION_MODES,
     CONF_TEMP_METHOD,
     CONF_TEMP_METHOD_AVERAGE,
     CONF_TEMPERATURE_SENSOR,
@@ -99,13 +111,15 @@ from .fil_pilote import (
     iter_room_entries,
     relay_available,
     relay_matches,
+    resolve_with_fallback,
     room_fil_pilote_id,
     room_order,
     windows_from_entry,
 )
 from .temps import round_temp
-from .hysteresis import hysteresis_for, order_heats, should_heat
-from .occupancy import occupancy_count
+from .hysteresis import hysteresis_for, order_heats, should_heat, vacation_guard_order
+from .occupancy import occupancy_count_sources
+from .switch import is_vacation_active, set_vacation_active, vacation_expired
 from . import safety
 from . import season as season_mod
 from .history import ATTR_ENTRIES, describe_callers, find_power_sensor, format_context, get_history, own_context, read_power, resolve_who
@@ -262,6 +276,7 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         self._season_info: dict[str, Any] = {}
         self._window_open = False
         self._window_delay: Callable[[], None] | None = None
+        self._away_delay_unsub: Callable[[], None] | None = None
         self._unsub_temp: Callable[[], None] | None = None
         self._unsub_presence: Callable[[], None] | None = None
         self._unsub_calendar: Callable[[], None] | None = None
@@ -276,6 +291,8 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         self._temp_method = data.get(CONF_TEMP_METHOD, "reference")
         self._reference_sensor = data.get(CONF_TEMPERATURE_SENSOR)
         self._presence_sensor = data.get(CONF_PRESENCE_SENSOR)
+        raw_pe = data.get(CONF_PRESENCE_ENTITIES) or []
+        self._presence_entities: list[str] = [str(x) for x in raw_pe if x] if isinstance(raw_pe, (list, tuple)) else []
         self._calendar = data.get(CONF_HEATING_CALENDAR)
         on_mode = data.get(CONF_CALENDAR_ON_MODE, PRESET_COMFORT)
         off_mode = data.get(CONF_CALENDAR_OFF_MODE, DEFAULT_CALENDAR_OFF_MODE)
@@ -307,12 +324,72 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             self._window_delay()
             self._window_delay = None
 
+    def _cancel_away_delay(self) -> None:
+        if self._away_delay_unsub:
+            self._away_delay_unsub()
+            self._away_delay_unsub = None
+
+    def _away_delay_min(self) -> float:
+        try:
+            return max(0.0, float(central_option(self.hass, CONF_AWAY_DELAY, DEFAULT_AWAY_DELAY, self._bid())))
+        except (TypeError, ValueError):
+            return float(DEFAULT_AWAY_DELAY)
+
+    def _regulate_eco(self) -> bool:
+        return bool(central_option(self.hass, CONF_REGULATE_ECO, DEFAULT_REGULATE_ECO, self._bid()))
+
+    def _vacation_mode(self) -> str:
+        val = central_option(self.hass, CONF_VACATION_MODE, DEFAULT_VACATION_MODE, self._bid())
+        return str(val) if val in VACATION_MODES else DEFAULT_VACATION_MODE
+
+    def _vacation_end_date(self) -> str | None:
+        val = central_option(self.hass, CONF_VACATION_END_DATE, None, self._bid())
+        return str(val).strip() if isinstance(val, str) and val.strip() else None
+
+    def _is_vacation(self) -> bool:
+        return is_vacation_active(self.hass, self.entry.entry_id)
+
+    def _check_vacation_expiry(self) -> None:
+        if self._is_vacation() and vacation_expired(self._vacation_end_date()):
+            _LOGGER.info("Mode Vacances expiré (date de fin dépassée) : désactivation")
+            set_vacation_active(self.hass, self.entry.entry_id, False)
+
+    def _presence_sources(self) -> list[str]:
+        sources: list[str] = []
+        if self._presence_sensor:
+            sources.append(self._presence_sensor)
+        for eid in self._presence_entities:
+            if eid and eid not in sources:
+                sources.append(eid)
+        return sources
+
+    def _central_motif(self) -> str:
+        if self._is_vacation():
+            return "vacances"
+        if self._hors_saison:
+            return "hors_saison"
+        if self._hvac_mode == HVACMode.OFF:
+            return "off"
+        if self._window_open:
+            return "fenetre"
+        if self._auto_eco_active:
+            return "absence"
+        if self._hvac_mode == HVACMode.AUTO and not self._manual_hold and self._calendar:
+            return "calendrier_actif" if self._calendar_active else "calendrier_inactif"
+        return "manuel"
+
     def _temp_for_preset(self, preset: str) -> float:
         key = PRESET_TO_TEMP_KEY.get(preset, "comfort")
         return cast(float, self._temps.get(key, self._temps["comfort"]))
 
     def _effective_preset(self) -> str:
-        """Ordre réellement suivi : mode fenêtre si une fenêtre est ouverte."""
+        """Ordre réellement suivi (priorités : Vacances > Fenêtre > Absence > Calendrier)."""
+        if self._is_vacation():
+            return (
+                PRESET_FROST_PROTECTION
+                if self._vacation_mode() == VACATION_MODE_FROST
+                else PRESET_OFF
+            )
         if self._hvac_mode == HVACMode.OFF:
             return PRESET_OFF
         if self._window_open:
@@ -445,6 +522,13 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             "calendar_off_mode": self._calendar_off_mode,
             "presence_away_mode": self._presence_away_mode,
             "presence_sensor": self._presence_sensor,
+            "presence_entities": self._presence_entities,
+            "away_delay": self._away_delay_min(),
+            "regulate_eco": self._regulate_eco(),
+            "vacances": self._is_vacation(),
+            "vacances_mode": self._vacation_mode(),
+            "vacances_fin": self._vacation_end_date(),
+            "motif_ordre": self._central_motif(),
             "temperatures": self._temps,
             "auto_eco_active": self._auto_eco_active,
             "occupants": self._occupancy_count() if self._has_occupancy_source() else None,
@@ -547,6 +631,14 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         )
         self.async_on_remove(self._unsubscribe_sensors)
         self.async_on_remove(self._cancel_window_delay)
+        self.async_on_remove(self._cancel_away_delay)
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_VACATION_CHANGED.format(self.entry.entry_id),
+                self._on_vacation_changed,
+            )
+        )
         now_calendar = self._calendar_state()
         if self._manual_hold and None not in (now_calendar, previous_calendar) and (
             now_calendar != previous_calendar
@@ -590,9 +682,10 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             self._unsub_temp = async_track_state_change_event(
                 self.hass, sensors, self._update_central_temperature
             )
-        if self._presence_sensor:
+        sources = self._presence_sources()
+        if sources:
             self._unsub_presence = async_track_state_change_event(
-                self.hass, [self._presence_sensor], self._handle_presence_change
+                self.hass, sources, self._handle_presence_change
             )
         if self._calendar:
             self._unsub_calendar = async_track_state_change_event(
@@ -605,10 +698,10 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             )
 
     def _has_occupancy_source(self) -> bool:
-        return bool(self._presence_sensor)
+        return bool(self._presence_sources())
 
     def _occupancy_count(self) -> int:
-        return occupancy_count(self.hass, self._presence_sensor)
+        return occupancy_count_sources(self.hass, self._presence_sources())
 
     @callback
     def _handle_windows(self, event: Event[Any] | datetime | None = None) -> None:
@@ -701,10 +794,24 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             self._notify_rooms(command=True)
 
     @callback
+    def _on_vacation_changed(self) -> None:
+        self._cancel_away_delay()
+        if not self._is_vacation() and self._hvac_mode == HVACMode.AUTO and not self._hors_saison:
+            self._apply_auto_from_calendar(push=False)
+        self._update_target_temp()
+        self._update_hvac_action()
+        self.async_write_ha_state()
+        self._notify_rooms(command=True)
+
+    @callback
     def _season_tick(self, _now: datetime | None = None) -> None:
+        self._check_vacation_expiry()
         self._apply_season(push=True)
 
     def _apply_auto_from_calendar(self, push: bool = True) -> None:
+        self._check_vacation_expiry()
+        if self._is_vacation():
+            return  # mode Vacances prioritaire sur le calendrier
         if self._hors_saison:
             return  # calendrier ignoré hors saison
         if self._hvac_mode != HVACMode.AUTO:
@@ -736,10 +843,15 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             if self._last_manual_preset in COMFORT_PRESETS and preset in COMFORT_PRESETS:
                 preset = self._last_manual_preset
             if self._has_occupancy_source() and self._occupancy_count() == 0:
-                if preset in COMFORT_PRESETS:
-                    self._last_manual_preset = preset
-                preset = self._presence_away_mode
-                self._auto_eco_active = True
+                if self._away_delay_min() <= 0 or self._auto_eco_active:
+                    if preset in COMFORT_PRESETS:
+                        self._last_manual_preset = preset
+                    preset = self._presence_away_mode
+                    self._auto_eco_active = True
+                elif not self._away_delay_unsub:
+                    self._away_delay_unsub = async_call_later(
+                        self.hass, self._away_delay_min() * 60.0, self._on_away_delay
+                    )
             else:
                 self._auto_eco_active = False
             self._preset_mode = preset
@@ -809,30 +921,60 @@ class CentralThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         self.async_write_ha_state()
 
     @callback
+    def _apply_away_now(self) -> None:
+        if (
+            self._is_vacation()
+            or self._hors_saison
+            or self._window_open
+            or self._hvac_mode != HVACMode.AUTO
+            or self._manual_hold
+            or self._calendar_active is not True
+        ):
+            return
+        if self._occupancy_count() > 0 or self._auto_eco_active:
+            return
+        if self._preset_mode in COMFORT_PRESETS:
+            self._last_manual_preset = self._preset_mode
+        self._preset_mode = self._presence_away_mode
+        self._auto_eco_active = True
+        self._update_target_temp()
+        self._update_hvac_action()
+        self.async_write_ha_state()
+        self._notify_rooms()
+
+    @callback
+    def _on_away_delay(self, _now: datetime | None = None) -> None:
+        self._away_delay_unsub = None
+        self._apply_away_now()
+
+    @callback
     def _handle_presence_change(self, event: Event[Any] | datetime | None = None) -> None:
-        if self._hors_saison or self._window_open or self._hvac_mode != HVACMode.AUTO or self._manual_hold:
+        if (
+            self._is_vacation()
+            or self._hors_saison
+            or self._window_open
+            or self._hvac_mode != HVACMode.AUTO
+            or self._manual_hold
+        ):
             return
         if not self._has_occupancy_source():
             return
         if self._calendar_active is not True:
             return
         persons = self._occupancy_count()
-        changed = False
         if persons == 0 and not self._auto_eco_active:
-            if self._preset_mode in COMFORT_PRESETS:
-                self._last_manual_preset = self._preset_mode
-            self._preset_mode = self._presence_away_mode
-            self._auto_eco_active = True
-            changed = True
-        elif persons > 0 and self._auto_eco_active:
-            self._auto_eco_active = False
-            self._apply_auto_from_calendar(push=True)
-            return
-        if changed:
-            self._update_target_temp()
-            self._update_hvac_action()
-            self.async_write_ha_state()
-            self._notify_rooms()
+            delay_min = self._away_delay_min()
+            if delay_min <= 0:
+                self._apply_away_now()
+            elif not self._away_delay_unsub:
+                self._away_delay_unsub = async_call_later(
+                    self.hass, delay_min * 60.0, self._on_away_delay
+                )
+        elif persons > 0:
+            self._cancel_away_delay()
+            if self._auto_eco_active:
+                self._auto_eco_active = False
+                self._apply_auto_from_calendar(push=True)
 
     def _update_target_temp(self) -> None:
         if self._hvac_mode == HVACMode.OFF:
@@ -1001,6 +1143,9 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         self._central_eid: str | None = None
         self._central_unsub: Callable[[], None] | None = None
         self._window_mode = DEFAULT_WINDOW_MODE
+        self._vacances = False
+        self._vacances_mode = DEFAULT_VACATION_MODE
+        self._unsupported_order: str | None = None
         self._temp_sensor = entry.data[CONF_TEMPERATURE_SENSOR]
         self._sensor_ko = False
         self._fil_pilote_select = room_fil_pilote_id(entry.data)
@@ -1064,7 +1209,38 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         )
         self._last_reason = reason
 
+    def _is_vacation(self) -> bool:
+        return self._vacances or is_vacation_active(self.hass, self._bid())
+
+    def _vacation_mode(self) -> str:
+        val = central_option(self.hass, CONF_VACATION_MODE, self._vacances_mode, self._bid())
+        return str(val) if val in VACATION_MODES else DEFAULT_VACATION_MODE
+
+    def _order_motif(self) -> str:
+        if self._safety_off:
+            return "surchauffe"
+        if self._is_vacation():
+            base = self._order_base()
+            return "vacances_hors_gel" if base == PRESET_FROST_PROTECTION else "vacances"
+        if self._central_hors_saison() and (self._hvac_mode == HVACMode.OFF or self._preset_mode == PRESET_OFF):
+            base = self._order_base()
+            return "hors_saison_hors_gel" if base == PRESET_FROST_PROTECTION else "hors_saison"
+        if self._any_window_open():
+            return "fenetre"
+        if self._sensor_ko:
+            return "sonde_ko"
+        if self._hvac_mode == HVACMode.OFF or self._preset_mode == PRESET_OFF:
+            return "off"
+        if not self._follow_central:
+            return "manuel"
+        central = self._central_state()
+        if central and isinstance(central.attributes.get("motif_ordre"), str):
+            return str(central.attributes["motif_ordre"])
+        return "manuel"
+
     def _decision_reason(self, base: str, target: Any, preset: str | None) -> str:
+        if self._is_vacation():
+            return "vacances_hors_gel" if base == PRESET_FROST_PROTECTION else "vacances"
         if self._central_hors_saison() and base in (PRESET_OFF, PRESET_FROST_PROTECTION):
             return "hors_saison_hors_gel" if base == PRESET_FROST_PROTECTION else "hors_saison"
         if base == PRESET_OFF:
@@ -1076,8 +1252,11 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             return "sensor_ko"
         if not self._temp_sensor:
             return "no_sensor_follow_preset"
-        if base not in COMFORT_PRESETS:
-            return "absence" if base == PRESET_ECO else f"preset_{base}"
+        regulate_eco = bool(central_option(self.hass, CONF_REGULATE_ECO, DEFAULT_REGULATE_ECO, self._bid()))
+        if base == PRESET_ECO and not regulate_eco:
+            return "absence"
+        if base not in COMFORT_PRESETS and base != PRESET_ECO:
+            return f"preset_{base}"
         if not isinstance(target, (int, float)) or target <= 0:
             return "no_target_safe_off"
         hyst = hysteresis_for(base, self._comfort_hyst())
@@ -1318,6 +1497,13 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         return self._window_open or self._central_window_open
 
     def _order_base(self) -> str:
+        if self._is_vacation():
+            if self._vacation_mode() == VACATION_MODE_FROST:
+                return PRESET_FROST_PROTECTION
+            cur = room_current_temp(self.hass, self._temp_sensor)
+            return vacation_guard_order(
+                cur, has_sensor=bool(self._temp_sensor), last=self._expected_preset
+            )
         if self._hvac_mode == HVACMode.OFF or self._preset_mode == PRESET_OFF:
             # Hors saison : Hors-gel si pièce < 7 °C, sinon Arrêt.
             if self._central_hors_saison():
@@ -1375,6 +1561,9 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
             "fil_pilote_mode": mode,
             "fil_pilote_ordre": self._expected_preset,
             "ordre_envoye": PRESET_LABELS.get(self._expected_preset, self._expected_preset),  # type: ignore[arg-type]
+            "motif_ordre": self._order_motif(),
+            "ordre_non_supporte": self._unsupported_order,
+            "repli_ordre": PRESET_COMFORT if self._unsupported_order else None,
             "sonde_ko": self._sensor_ko,
             "alerte": "pile_sonde" if self._sensor_ko else None,
             "message": SENSOR_KO_MESSAGE if self._sensor_ko else None,
@@ -1531,6 +1720,9 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
         self._central_window_open = bool(attrs.get("window_open"))
         mode = attrs.get("window_mode")
         self._window_mode = mode if mode in WINDOW_MODES else DEFAULT_WINDOW_MODE
+        self._vacances = bool(attrs.get("vacances"))
+        vmode = attrs.get("vacances_mode")
+        self._vacances_mode = vmode if vmode in VACATION_MODES else DEFAULT_VACATION_MODE
         before = (self._target_temp, self._preset_mode, str(self._hvac_mode))
         if self._follow_central:
             if central.state in ("heat", "off", "auto"):
@@ -1792,6 +1984,31 @@ class RoomThermostat(_TunablesMixin, ClimateEntity, RestoreEntity):
                     )
                     self._relay_unavailable_logged = True
                 return
+            _, fallback_opt, unsupported = resolve_with_fallback(
+                self.hass, self._fil_pilote_select, preset
+            )
+            issue_id = f"ordre_non_supporte_{self.entry.entry_id}"
+            if unsupported is not None and fallback_opt is not None:
+                if self._unsupported_order != unsupported:
+                    self._unsupported_order = unsupported
+                    ir.async_create_issue(
+                        self.hass,
+                        DOMAIN,
+                        issue_id,
+                        is_fixable=False,
+                        severity=ir.IssueSeverity.WARNING,
+                        translation_key="ordre_non_supporte",
+                        translation_placeholders={
+                            "piece": str(self.entry.data.get("name", "")),
+                            "ordre": PRESET_LABELS.get(unsupported, unsupported),
+                            "relais": str(self._fil_pilote_select or ""),
+                        },
+                    )
+                    self.async_write_ha_state()
+            elif self._unsupported_order is not None:
+                self._unsupported_order = None
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+                self.async_write_ha_state()
             await apply_fil_pilote(
                 self.hass, self._fil_pilote_select, preset, temperature=target, force=force,
                 context=own_context(self.hass),

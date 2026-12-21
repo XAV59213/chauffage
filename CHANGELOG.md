@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Éco régulé sur sa consigne** (option activée par défaut sur le thermostat central, `regulate_eco`) : en mode Éco (calendrier inactif, absence ou choix manuel), l'ordre Éco est envoyé sous `consigne_eco - 0,5 °C` et Arrêt au-dessus de `consigne_eco`, sans jamais remonter en Confort. Désactivable si la régulation Éco est déjà gérée par l'abaissement interne des radiateurs.
+- **Mode Vacances par bâtiment** : nouvel interrupteur `Mode vacances` sur chaque thermostat central, avec date de fin facultative (`AAAA-MM-JJ`) et choix de l'ordre : **Arrêt avec garde-fou hors-gel à 7 °C** (hystérésis 1 °C, et Hors-gel si la sonde est KO, par défaut) ou **Hors-gel** direct. Badge 🏖️ Vacances dans la carte Lovelace. Priorités : **Vacances > Fenêtre ouverte > Absence > Calendrier**.
+- **Fenêtre ouverte** : **Arrêt** par défaut pour les nouvelles installations (les installations existantes conservent leur réglage actuel sans migration).
+- **Absence** : prise en charge des entités `person` et `group` en plus du capteur de présence, et délai réglable avant de considérer la maison vide (`away_delay`, en minutes).
+- **Ordres Confort-1 / Confort-2 non supportés par le relais** : repli automatique vers **Confort** (toujours régulé à la consigne du preset), avec attributs `ordre_non_supporte` / `repli_ordre`, réparation Home Assistant et alerte dans la carte.
+- **Diagnostic et documentation** : nouvel attribut `motif_ordre` sur le central et chaque pièce (`vacances`, `fenetre`, `absence`, `calendrier_inactif`, `calendrier_actif`, `manuel`...), et documentation sur le rôle du thermostat interne des radiateurs et de l'abaissement Éco.
+
 ## 3.2.1
 
 - Hors-gel : une chauffe pour maintenir le hors-gel (autour de 7,5 °C) n'est plus signalée comme « le radiateur n'obéit pas au fil pilote » et ne force plus l'arrêt. L'alerte reste si la pièce est nettement au-dessus de la consigne hors-gel. Le mode Arrêt est inchangé. Voir l'issue #107.

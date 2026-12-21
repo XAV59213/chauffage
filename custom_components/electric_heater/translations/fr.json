@@ -36,7 +36,7 @@
           "min_temp": "Temperature minimale",
           "max_temp": "Temperature maximale",
           "temp_step": "Pas de reglages",
-          "window_mode": "Mode si une fenetre est ouverte (Hors-gel conseille)",
+          "window_mode": "Mode si une fenetre est ouverte (Arret conseille)",
           "above_target_mode": "Ordre quand la piece depasse la consigne (Arret par defaut ; Eco = absence ou fenetre ouverte)",
           "hysteresis": "Hysteresis Confort (C)",
           "window_off_delay": "Delai avant coupure fenetre ouverte (s)",
@@ -52,7 +52,12 @@
           "seuil_exterieur": "Seuil exterieur hors saison (C, moyenne 24 h, hyst. 1 C)",
           "notify_service": "Services notify en plus (plusieurs possibles : ex. application mobile de Maman et de Papa)",
           "persons": "Personnes suivies pour « Presents » (vide = automatique, sans tablettes / appareils)",
-          "building_entry_id": "Bâtiment"
+          "building_entry_id": "Bâtiment",
+          "regulate_eco": "Reguler Eco sur sa consigne (Eco en dessous, Arret au-dessus)",
+          "vacation_mode": "Ordre en mode Vacances",
+          "vacation_end_date": "Date de fin des vacances (optionnel, AAAA-MM-JJ)",
+          "presence_entities": "Personnes ou groupes pour l'absence (optionnel)",
+          "away_delay": "Delai avant de considerer la maison vide (min)"
         }
       },
       "room": {
@@ -89,7 +94,7 @@
           "min_temp": "Temperature minimale",
           "max_temp": "Temperature maximale",
           "temp_step": "Pas de reglages",
-          "window_mode": "Mode si une fenetre est ouverte (Hors-gel conseille)",
+          "window_mode": "Mode si une fenetre est ouverte (Arret conseille)",
           "above_target_mode": "Ordre quand la piece depasse la consigne (Arret par defaut ; Eco = absence ou fenetre ouverte)",
           "hysteresis": "Hysteresis Confort (C)",
           "window_off_delay": "Delai avant coupure fenetre ouverte (s)",
@@ -105,7 +110,12 @@
           "seuil_exterieur": "Seuil exterieur hors saison (C, moyenne 24 h, hyst. 1 C)",
           "notify_service": "Services notify en plus (plusieurs possibles : ex. application mobile de Maman et de Papa)",
           "persons": "Personnes suivies pour « Presents » (vide = automatique, sans tablettes / appareils)",
-          "building_entry_id": "Bâtiment"
+          "building_entry_id": "Bâtiment",
+          "regulate_eco": "Reguler Eco sur sa consigne (Eco en dessous, Arret au-dessus)",
+          "vacation_mode": "Ordre en mode Vacances",
+          "vacation_end_date": "Date de fin des vacances (optionnel, AAAA-MM-JJ)",
+          "presence_entities": "Personnes ou groupes pour l'absence (optionnel)",
+          "away_delay": "Delai avant de considerer la maison vide (min)"
         }
       },
       "reconfigure_room": {
@@ -180,7 +190,7 @@
           "min_temp": "Temperature minimale",
           "max_temp": "Temperature maximale",
           "temp_step": "Pas de reglages",
-          "window_mode": "Mode si une fenetre est ouverte (Hors-gel conseille)",
+          "window_mode": "Mode si une fenetre est ouverte (Arret conseille)",
           "above_target_mode": "Ordre quand la piece depasse la consigne (Arret par defaut ; Eco = absence ou fenetre ouverte)",
           "hysteresis": "Hysteresis Confort (C)",
           "window_off_delay": "Delai avant coupure fenetre ouverte (s)",
@@ -196,7 +206,12 @@
           "fin_saison": "Fin de saison (MM-JJ, ex. 04-15)",
           "capteur_temperature_exterieure": "Capteur / meteo exterieur (optionnel, coupe si trop chaud)",
           "seuil_exterieur": "Seuil exterieur hors saison (C, moyenne 24 h, hyst. 1 C)",
-          "building_entry_id": "Bâtiment"
+          "building_entry_id": "Bâtiment",
+          "regulate_eco": "Reguler Eco sur sa consigne (Eco en dessous, Arret au-dessus)",
+          "vacation_mode": "Ordre en mode Vacances",
+          "vacation_end_date": "Date de fin des vacances (optionnel, AAAA-MM-JJ)",
+          "presence_entities": "Personnes ou groupes pour l'absence (optionnel)",
+          "away_delay": "Delai avant de considerer la maison vide (min)"
         }
       },
       "room": {
@@ -365,6 +380,11 @@
       "saison_chauffe": {
         "name": "Saison de chauffe"
       }
+    },
+    "switch": {
+      "mode_vacances": {
+        "name": "Mode vacances"
+      }
     }
   },
   "issues": {
@@ -379,6 +399,10 @@
     "thermostat_sans_batiment": {
       "title": "Le thermostat « {name} » n'a plus de bâtiment",
       "description": "Le bâtiment du thermostat « {name} » a été supprimé. Le thermostat et ses radiateurs continuent de fonctionner. Créez un bâtiment puis choisissez-le dans la configuration du thermostat (champ Bâtiment) : ses radiateurs suivent."
+    },
+    "ordre_non_supporte": {
+      "title": "Ordre fil pilote non supporte sur {piece}",
+      "description": "Le relais {relais} de la piece {piece} ne supporte pas l'ordre « {ordre} ». L'integration utilise un repli vers Confort regule a la consigne du preset."
     }
   },
   "exceptions": {

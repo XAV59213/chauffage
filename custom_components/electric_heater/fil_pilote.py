@@ -17,6 +17,11 @@ from .const import (
     CENTRAL_ENTITY_ID,
     CONF_ABOVE_TARGET_MODE,
     CONF_HYSTERESIS,
+    CONF_REGULATE_ECO,
+    DEFAULT_REGULATE_ECO,
+    PRESET_COMFORT,
+    PRESET_COMFORT_M1,
+    PRESET_COMFORT_M2,
     DEFAULT_ABOVE_TARGET_MODE,
     CONF_TEMPERATURE_SENSOR,
     CONF_WINDOW_INVERT,
@@ -373,12 +378,30 @@ def relay_matches(state: State | None, preset: str, option: str | None) -> bool:
     return False
 
 
-def expected_option(hass: HomeAssistant, entity_id: str | None, preset: str) -> str | None:
+def resolve_with_fallback(
+    hass: HomeAssistant, entity_id: str | None, preset: str
+) -> tuple[str, str | None, str | None]:
+    """Résout l'option fil pilote ; repli Confort pour Confort-1/-2 non supportés.
+
+    Retourne (preset_effectif, option_relais, preset_non_supporte).
+    """
     state = hass.states.get(entity_id) if entity_id else None
     if state is None:
-        return None
+        return preset, None, None
     available = state.attributes.get("options") or state.attributes.get("preset_modes")
-    return resolve_fil_pilote_option(preset, available)
+    option = resolve_fil_pilote_option(preset, available)
+    if option is not None:
+        return preset, option, None
+    if preset in (PRESET_COMFORT_M1, PRESET_COMFORT_M2):
+        fallback = resolve_fil_pilote_option(PRESET_COMFORT, available)
+        if fallback is not None:
+            return PRESET_COMFORT, fallback, preset
+    return preset, None, preset
+
+
+def expected_option(hass: HomeAssistant, entity_id: str | None, preset: str) -> str | None:
+    _, option, _ = resolve_with_fallback(hass, entity_id, preset)
+    return option
 
 
 async def apply_fil_pilote(
@@ -412,8 +435,18 @@ async def apply_fil_pilote(
 
     domain = entity_id.split(".", 1)[0]
     available = state.attributes.get("options") or state.attributes.get("preset_modes")
-    option = resolve_fil_pilote_option(preset, available)
-    if option is None and domain != "climate":
+    effective_preset, option, unsupported = resolve_with_fallback(hass, entity_id, preset)
+    if unsupported is not None and option is not None:
+        _LOGGER.warning(
+            "Mode fil pilote %s non supporté par %s (dispo: %s) — repli vers %s (%s)",
+            unsupported,
+            entity_id,
+            available,
+            effective_preset,
+            option,
+        )
+        preset = effective_preset
+    elif option is None and domain != "climate":
         _LOGGER.warning(
             "Aucun mode fil pilote correspondant à %s sur %s (dispo: %s)",
             preset,
@@ -507,4 +540,5 @@ def room_order(
         last,
         above=central_option(hass, CONF_ABOVE_TARGET_MODE, DEFAULT_ABOVE_TARGET_MODE, bid),
         comfort_hyst=central_option(hass, CONF_HYSTERESIS, central_id=bid),
+        regulate_eco=bool(central_option(hass, CONF_REGULATE_ECO, DEFAULT_REGULATE_ECO, bid)),
     )
