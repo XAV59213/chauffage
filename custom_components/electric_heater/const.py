@@ -208,7 +208,7 @@ SIGNAL_SETPOINTS_UPDATED = f"{DOMAIN}_setpoints_updated_{{}}"
 SIGNAL_BUILDING_RENAMED = f"{DOMAIN}_building_renamed"
 SIGNAL_VACATION_CHANGED = f"{DOMAIN}_vacation_changed_{{}}"
 
-VERSION = "3.3.0"
+VERSION = "3.3.1"
 CONF_ENERGY_SENSOR = "energy_sensor"  # compteur kWh du radiateur (vide = auto)
 CONF_POWER = "power"  # puissance du radiateur (W) pour la conso estimée
 
