@@ -84,7 +84,7 @@
 
   // ---------- Historique (statistiques longue durée) & journal ----------
   const PERIODS = [
-    { id: "day", label: "Jour" },
+    { id: "day", label: "Aujourd'hui" },
     { id: "week", label: "Semaine" },
     { id: "month", label: "Mois" },
     { id: "year", label: "Année" },
@@ -110,15 +110,17 @@
     let statPeriod;
     if (period === "year") {
       statPeriod = "month";
-      start = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+      start = new Date(now.getFullYear(), 0, 1);
       for (let i = 0; i < 12; i++) {
         const d = new Date(start.getFullYear(), start.getMonth() + i, 1);
         buckets.push({ t: d.getTime(), label: MONTHS[d.getMonth()] });
       }
     } else if (period === "week" || period === "month") {
       statPeriod = "day";
-      const n = period === "week" ? 7 : 30;
-      start = new Date(mid.getFullYear(), mid.getMonth(), mid.getDate() - (n - 1));
+      const n = period === "week" ? 7 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      start = period === "week"
+        ? new Date(mid.getFullYear(), mid.getMonth(), mid.getDate() - ((mid.getDay() + 6) % 7))
+        : new Date(now.getFullYear(), now.getMonth(), 1);
       for (let i = 0; i < n; i++) {
         const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
         buckets.push({ t: d.getTime(), label: period === "week" ? DAYS[d.getDay()] : String(d.getDate()) });
@@ -161,11 +163,13 @@
     const by = (id) => (id && res[id] ? aggregateStat(res[id], range) : null);
     const roomKwh = [];
     const roomHeat = [];
+    const roomKwhById = {};
+    const roomHeatById = {};
     for (const r of active.rooms) {
       const k = by(r.kwhStatId);
-      if (k && k.total !== null) roomKwh.push([r.name, k.total]);
+      if (k && k.total !== null) { roomKwh.push([r.name, k.total]); roomKwhById[r.id] = k.total; }
       const h = by(r.heatStatId);
-      if (h && h.total !== null) roomHeat.push([r.name, h.total]);
+      if (h && h.total !== null) { roomHeat.push([r.name, h.total]); roomHeatById[r.id] = h.total; }
     }
     const bldKwh = [];
     const bldHeat = [];
@@ -178,7 +182,8 @@
     const timeline = by(active.energyStatId);
     const heatTimeline = by(active.heatStatId);
     const empty = !roomKwh.length && !roomHeat.length && !bldKwh.length && !(timeline && timeline.total !== null);
-    return { roomKwh, roomHeat, bldKwh, bldHeat, timeline, heatTimeline, empty };
+    const sum = (arr) => (arr.length ? arr.reduce((a, x) => a + x[1], 0) : null);
+    return { roomKwh, roomHeat, roomKwhById, roomHeatById, bldKwh, bldHeat, kwhTotal: sum(bldKwh), heatTotal: sum(bldHeat), timeline, heatTimeline, empty };
   }
 
   function statIdsFor(data) {
@@ -588,6 +593,12 @@
 
   function renderPanelHtml(data, activeBuildingId, opts = {}) {
     const { narrow = false, title = "Chauffage" } = opts;
+    const period = opts.period || "day";
+    const PERIOD_KPI = { day: "aujourd'hui", week: "cette semaine", month: "ce mois", year: "cette année" }[period] || "aujourd'hui";
+    const hm = opts.history && opts.history.model;
+    const pending = opts.history && opts.history.loading && !hm;
+    const pv = (dayVal, fromModel) => (period === "day" ? (hm && fromModel !== null && fromModel !== undefined ? fromModel : dayVal) : hm ? fromModel ?? null : pending ? undefined : null);
+    const fmtP = (v, fn) => (v === undefined ? "…" : fn(v));
     const { buildings, global } = data;
     if (!buildings.length) {
       return `
@@ -607,6 +618,7 @@
     const c = active.central;
 
     // 1. KPIs globaux
+    const periodBarHtml = '<div class="period-bar"><span class="period-lbl">📅 Période</span><div class="seg seg-main" role="tablist" aria-label="Période">' + PERIODS.map((p) => '<button class="seg-btn' + (p.id === period ? " active" : "") + '" data-period="' + p.id + '" role="tab" aria-selected="' + (p.id === period) + '">' + p.label + "</button>").join("") + "</div></div>";
     const kpiHtml = `
       <section class="kpi-grid">
         <div class="kpi ${global.totalHeating > 0 ? "kpi-heat" : ""}">
@@ -615,13 +627,13 @@
           <div class="kpi-sub">${global.totalHeating > 0 ? "Chauffage actif" : "Tout est à la consigne"}</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Chauffe aujourd'hui</div>
-          <div class="kpi-value">${esc(fmtDuration(global.heatDay))}</div>
+          <div class="kpi-label">Chauffe ${esc(PERIOD_KPI)}</div>
+          <div class="kpi-value">${esc(fmtP(pv(global.heatDay, hm && hm.heatTotal), fmtDuration))}</div>
           <div class="kpi-sub">Total : ${esc(fmtDuration(global.heatTotal))}</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Conso aujourd'hui</div>
-          <div class="kpi-value">${esc(fmtKwh(global.kwhDay))}</div>
+          <div class="kpi-label">Conso ${esc(PERIOD_KPI)}</div>
+          <div class="kpi-value">${esc(fmtP(pv(global.kwhDay, hm && hm.kwhTotal), fmtKwh))}</div>
           <div class="kpi-sub">Total : ${esc(fmtKwh(global.kwhTotal))}</div>
         </div>
         <div class="kpi ${global.alerts.length ? "kpi-alert" : "kpi-ok"}">
@@ -815,8 +827,8 @@
                     <button class="step-btn" data-action="temp" data-entity="${esc(r.id)}" data-delta="0.5" ${canStep ? "" : "disabled"}>+</button>
                   </div>
                   <div class="room-stats">
-                    <span title="Temps de chauffe du jour">⏱ ${esc(fmtDuration(r.heatDay))}</span>
-                    <span title="Consommation du jour">⚡ ${esc(fmtKwh(r.kwhDay))}</span>
+                    <span title="Temps de chauffe ${esc(PERIOD_KPI)}">⏱ ${esc(fmtP(pv(r.heatDay, hm && hm.roomHeatById[r.id]), fmtDuration))}</span>
+                    <span title="Consommation ${esc(PERIOD_KPI)}">⚡ ${esc(fmtP(pv(r.kwhDay, hm && hm.roomKwhById[r.id]), fmtKwh))}</span>
                   </div>
                 </div>
 
@@ -857,9 +869,8 @@
       renderBars("Temps de chauffe du jour par bâtiment", "🔥", bldHeatEntries, fmtDuration, "fill-heat"),
     ].filter(Boolean);
 
-    const period = opts.period || "day";
     const periodBtns = '<div class="seg" role="tablist">' + PERIODS.map((p) => '<button class="seg-btn' + (p.id === period ? " active" : "") + '" data-period="' + p.id + '">' + p.label + "</button>").join("") + "</div>";
-    const PLABEL = { day: "du jour", week: "des 7 derniers jours", month: "des 30 derniers jours", year: "des 12 derniers mois" }[period];
+    const PLABEL = { day: "du jour", week: "de la semaine", month: "du mois", year: "de l'année" }[period];
     let chartBlocks = charts;
     const h = opts.history;
     let note = "";
@@ -884,7 +895,7 @@
       }
     }
     if (!chartBlocks.length) chartBlocks = ['<div class="card chart-card chart-wide"><div class="empty-mini">Aucune donnée de consommation pour le moment.</div></div>'];
-    const chartsHtml = '<section class="section"><div class="section-head"><h2>Répartition & Historique</h2>' + periodBtns + '</div>' + note + '<div class="charts-grid">' + chartBlocks.join("") + "</div></section>";
+    const chartsHtml = '<section class="section"><div class="section-head"><h2>Répartition & Historique <span class="muted">· ' + esc(PERIOD_KPI) + "</span></h2></div>" + note + '<div class="charts-grid">' + chartBlocks.join("") + "</div></section>";
     const logHtml = renderLog(data, opts.log, opts.logFilter || "all", opts.logLimit || 15);
 
     return `
@@ -908,6 +919,7 @@
           </div>
         </header>
 
+        ${periodBarHtml}
         ${kpiHtml}
         ${alertsHtml}
         ${tabsHtml}
@@ -919,6 +931,9 @@
   }
 
   const PANEL_CSS = `
+    .period-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 14px; border-radius: 16px; background: var(--card-background-color, #fff); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+    .period-lbl { font-weight: 700; font-size: 14px; }
+    .seg-main .seg-btn { font-size: 14px; padding: 8px 16px; }
     .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--secondary-background-color, rgba(128,128,128,0.14)); }
     .seg-btn { border: 0; background: transparent; color: var(--secondary-text-color, #64748b); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 999px; cursor: pointer; }
     .seg-btn.active { background: var(--card-background-color, #fff); color: var(--primary-color, #0284c7); box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
@@ -944,7 +959,7 @@
     .log-where { color: var(--secondary-text-color, #64748b); font-size: 12.5px; margin-top: 2px; }
     .log-time { color: var(--secondary-text-color, #64748b); font-size: 12px; white-space: nowrap; }
     .more-btn { display: block; margin: 6px auto 12px; border: 1px solid var(--divider-color, rgba(128,128,128,0.3)); background: transparent; color: var(--primary-color, #0284c7); font: inherit; font-weight: 600; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
-    @media (max-width: 600px) { .section-head { flex-wrap: wrap; } .seg { width: 100%; } .seg-btn { flex: 1; padding: 7px 4px; } .log-filter { max-width: 100%; width: 100%; } .tl { height: 130px; } }
+    @media (max-width: 600px) { .section-head { flex-wrap: wrap; } .seg { width: 100%; } .seg-btn, .seg-main .seg-btn { flex: 1; padding: 8px 2px; font-size: 13px; } .period-bar { padding: 8px 10px; gap: 6px; } .log-filter { max-width: 100%; width: 100%; } .tl { height: 130px; } }
     :host {
       display: block;
       min-height: 100vh;

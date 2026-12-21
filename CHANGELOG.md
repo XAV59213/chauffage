@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Panneau latéral : sélecteur Jour / Semaine / Mois / Année dans « Répartition & Historique ». Il affiche la consommation et le temps de chauffe par pièce et par bâtiment, avec un graphique dans le temps tiré des statistiques longue durée de Home Assistant. Nouveau « Journal d'activité » en bas du panneau (logbook filtrable par bâtiment ou radiateur, bouton « Voir plus »). Le temps de chauffe par pièce s'affiche désormais (clés des capteurs corrigées).
+- Panneau latéral : sélecteur de période global en haut (Aujourd'hui / Semaine / Mois / Année, ouverture toujours sur Aujourd'hui). Il pilote les KPI consommation et temps de chauffe (« Conso aujourd'hui / cette semaine / ce mois / cette année »), les kWh et le temps de chauffe des tuiles radiateurs, ainsi que « Répartition & Historique », à partir des statistiques longue durée.
+- Panneau latéral : « Répartition & Historique » par période. Il affiche la consommation et le temps de chauffe par pièce et par bâtiment, avec un graphique dans le temps tiré des statistiques longue durée de Home Assistant. Nouveau « Journal d'activité » en bas du panneau (logbook filtrable par bâtiment ou radiateur, bouton « Voir plus »). Le temps de chauffe par pièce s'affiche désormais (clés des capteurs corrigées).
 
 ## 3.3.2
 
