@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.5
 
 - Panneau latéral : nouveaux blocs.
   - « Températures des pièces » : une courbe par pièce, consigne en pointillés sur 24 h, moyenne et bande min/max sur 7 jours, 30 jours ou 12 mois, légende cliquable pour masquer une pièce. Un choix Température / Humidité affiche les courbes d'humidité.
