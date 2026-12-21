@@ -10,7 +10,8 @@
   "config_flow": true,
   "dependencies": [
     "http",
-    "frontend"
+    "frontend",
+    "panel_custom"
   ],
   "documentation": "https://github.com/XAV59213/chauffage",
   "integration_type": "hub",

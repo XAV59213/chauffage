@@ -210,3 +210,17 @@ Coupure automatique hors saison (15/10 → 15/04 par défaut) et/ou si la tempé
 - **Mode Vacances (par bâtiment)** : chaque thermostat central dispose d'un interrupteur **Mode vacances** (avec date de fin facultative `AAAA-MM-JJ`) et d'un badge 🏖️ dans la carte. Par défaut, les radiateurs du bâtiment passent en **Arrêt avec garde-fou hors-gel** : Hors-gel automatique si la pièce descend sous 7 °C (hystérésis 1 °C) ou si la sonde est indisponible. L'option permet aussi de choisir **Hors-gel** directement.
 - **Ordre des priorités** : **Vacances** > **Fenêtre ouverte** (Arrêt par défaut sur les nouvelles installations) > **Absence** (capteur, entités `person` ou `group`, avec délai réglable `away_delay`) > **Calendrier**.
 - **Diagnostic** : l'attribut `motif_ordre` sur le thermostat central et chaque radiateur indique la cause active (`vacances`, `vacances_hors_gel`, `fenetre`, `absence`, `calendrier_inactif`, `calendrier_actif`, `manuel`, `hors_saison`…). Si un relais fil pilote ne gère pas `comfort_-1` ou `comfort_-2`, l'intégration bascule automatiquement sur `comfort` régulé à la consigne du preset et lève un avertissement (attribut `ordre_non_supporte`, Réparation HA et alerte sur la carte).
+
+### Panneau latéral « Chauffage » (barre gauche Home Assistant)
+
+L'intégration ajoute automatiquement une entrée **Chauffage** (`mdi:radiator`) dans le menu latéral de Home Assistant, sans configuration manuelle :
+
+- **Vue globale** : pièces en chauffe, temps de chauffe et consommation (jour et total), alertes actives (fenêtres ouvertes, sondes KO, surchauffe, détecteur instable, ordre fil pilote non supporté).
+- **Un onglet par bâtiment** : thermostat central interactif (mode, préréglage, consigne), interrupteur **Mode Vacances** et date de fin, présence et personnes, calendrier et saison.
+- **Grille des radiateurs** : température, consigne, ordre fil pilote réel, `motif_ordre`, chauffe et kWh du jour, alertes, contrôles rapides.
+- **Répartition du jour** : barres horizontales par pièce (`par_radiateur`) et par bâtiment (`par_batiment`), sans dépendance externe.
+- **Options** (sur le thermostat central) : afficher/masquer le panneau (`panel_enabled`, activé par défaut), personnaliser le titre (`panel_title`), réserver aux administrateurs (`panel_admin_only`).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/XAV59213/chauffage/main/docs/images/panneau-chauffage.png" alt="Panneau latéral Chauffage Home Assistant" width="760">
+</p>
