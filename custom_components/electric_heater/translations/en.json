@@ -402,7 +402,7 @@
     },
     "ordre_non_supporte": {
       "title": "Unsupported pilot wire order on {piece}",
-      "description": "Relay {relais} for room {piece} does not support order '{ordre}'. The integration falls back to Comfort regulated to the preset setpoint."
+      "description": "Relay {relais} for room {piece} does not support order {ordre}. The integration falls back to Comfort regulated to the preset setpoint."
     }
   },
   "exceptions": {
