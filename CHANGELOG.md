@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.3.7
+
+- Remplace la v3.3.6, publiée sans zip (tag créé avant la mise à jour de la version).
+- Correctif : « Conso aujourd'hui » affichait environ 25 390 kWh au lieu d'environ 11 kWh. Le total cumulé du bâtiment ne baisse plus pendant un redémarrage (plus de fausse remise à zéro dans les statistiques). Le panneau prend les capteurs du jour pour Aujourd'hui et la somme des compteurs des pièces pour 7 jours, 30 jours, 12 mois et Par année.
+
 ## 3.3.6
 
 - Correctif : « Conso aujourd'hui » affichait environ 25 390 kWh au lieu d'environ 11 kWh. Le total cumulé du bâtiment (total_increasing) baissait au redémarrage, tant qu'un compteur n'était pas encore chargé, et le recorder y voyait une remise à zéro (faux « change » de plusieurs milliers de kWh). Le total n'est plus publié tant qu'une source manque. Le panneau prend les capteurs du jour pour Aujourd'hui et la somme des compteurs des pièces pour les autres périodes (KPI, barres par bâtiment, graphique, vue Par année).
