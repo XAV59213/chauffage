@@ -218,7 +218,8 @@ L'intégration ajoute automatiquement une entrée **Chauffage** (`mdi:radiator`)
 - **Vue globale** : pièces en chauffe, temps de chauffe et consommation (jour et total), alertes actives (fenêtres ouvertes, sondes KO, surchauffe, détecteur instable, ordre fil pilote non supporté).
 - **Un onglet par bâtiment** : thermostat central interactif (mode, préréglage, consigne), interrupteur **Mode Vacances** et date de fin, présence et personnes, calendrier et saison.
 - **Grille des radiateurs** : température, consigne, ordre fil pilote réel, `motif_ordre`, chauffe et kWh du jour, alertes, contrôles rapides.
-- **Répartition du jour** : barres horizontales par pièce (`par_radiateur`) et par bâtiment (`par_batiment`), sans dépendance externe.
+- **Répartition & Historique** : sélecteur **Jour / Semaine / Mois / Année**. Il affiche la consommation et le temps de chauffe par pièce et par bâtiment, plus un graphique dans le temps (heures pour Jour, jours pour Semaine et Mois, mois pour Année). Les données viennent des **statistiques longue durée** de Home Assistant (`recorder/statistics_during_period`) sur les capteurs cumulés de l'intégration (`state_class: total_increasing`). Un message s'affiche tant que les statistiques ne sont pas encore calculées (environ 1 h après l'installation). Aucune dépendance externe.
+- **Journal d'activité** (en bas) : changements de mode, décisions fil pilote avec leur motif, fenêtres, absence, mode Vacances, sur 7 jours (logbook). Filtre par bâtiment ou par radiateur, bouton « Voir plus ».
 - **Options** (sur le thermostat central) : afficher/masquer le panneau (`panel_enabled`, activé par défaut), personnaliser le titre (`panel_title`), réserver aux administrateurs (`panel_admin_only`).
 
 <p align="center">

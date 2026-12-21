@@ -92,6 +92,10 @@ function makeHass() {
           ordre_envoye: "Hors-gel", motif_ordre: "vacances_hors_gel",
         },
       },
+      "sensor.maison_total": { state: "120", attributes: {} },
+      "sensor.salon_total": { state: "80", attributes: {} },
+      "sensor.salon_chauffe_total": { state: "40", attributes: {} },
+      "select.salon_ordre": { state: "comfort", attributes: {} },
       "sensor.g_conso": { state: "6.0", attributes: { par_batiment: { Maison: 5.4, Dépendance: 0.6 } } },
       "sensor.g_chauffe": { state: "3.5", attributes: { par_batiment: { Maison: 3.0, Dépendance: 0.5 } } },
     },
@@ -107,6 +111,10 @@ function makeHass() {
       "switch.vac_b2": { platform: P, device_id: "D2", translation_key: "mode_vacances" },
       "climate.studio": { platform: P, device_id: "DR3", translation_key: "room" },
       "sensor.g_conso": { platform: P, device_id: "D1", translation_key: "global_conso_jour" },
+      "sensor.maison_total": { platform: P, device_id: "D1", translation_key: "maison_conso_total" },
+      "sensor.salon_total": { platform: P, device_id: "DR1", translation_key: "conso_total" },
+      "sensor.salon_chauffe_total": { platform: P, device_id: "DR1", translation_key: "chauffe_total" },
+      "select.salon_ordre": { platform: P, device_id: "DR1", translation_key: "ordre" },
       "sensor.g_chauffe": { platform: P, device_id: "D1", translation_key: "global_temps_chauffe_jour" },
     },
     devices: {
@@ -168,6 +176,78 @@ const tests = {
     assert.deepStrictEqual(calls[1], { domain: "climate", service: "set_preset_mode", data: { entity_id: "climate.salon", preset_mode: "eco" } });
     assert.deepStrictEqual(calls[2], { domain: "climate", service: "set_temperature", data: { entity_id: "climate.salon", temperature: 20.5 } });
     assert.deepStrictEqual(calls[3], { domain: "switch", service: "turn_on", data: { entity_id: "switch.vac_b1" } });
+  },
+  period_ranges() {
+    const now = new Date(2026, 11, 21, 11, 30);
+    const d = Panel.periodRange("day", now);
+    assert.strictEqual(d.statPeriod, "hour");
+    assert.strictEqual(d.buckets.length, 24);
+    assert.strictEqual(Panel.periodRange("week", now).buckets.length, 7);
+    assert.strictEqual(Panel.periodRange("month", now).statPeriod, "day");
+    const y = Panel.periodRange("year", now);
+    assert.strictEqual(y.statPeriod, "month");
+    assert.strictEqual(y.buckets.length, 12);
+    assert.strictEqual(y.buckets[11].label, "déc.");
+  },
+  aggregate_and_build_history() {
+    const now = new Date(2026, 11, 21, 11, 30);
+    const range = Panel.periodRange("week", now);
+    const agg = Panel.aggregateStat([{ start: range.buckets[0].t, change: 2 }, { start: range.buckets[6].t + 1000, change: 3.5 }, { start: range.buckets[6].t, change: null }], range);
+    assert.strictEqual(agg.total, 5.5);
+    assert.strictEqual(agg.series[0], 2);
+    assert.strictEqual(agg.series[6], 3.5);
+    assert.strictEqual(Panel.aggregateStat([], range).total, null);
+    const data = Panel.discoverPanelData(makeHass());
+    assert.deepStrictEqual(Array.from(Panel.statIdsFor(data)), ["sensor.maison_total", "sensor.salon_chauffe_total", "sensor.salon_total"]);
+    const active = data.buildings.find((b) => b.id === "B1");
+    const res = { "sensor.salon_total": [{ start: range.buckets[2].t / 1000, change: 4 }], "sensor.salon_chauffe_total": [{ start: range.buckets[2].t, change: 1.5 }], "sensor.maison_total": [{ start: range.buckets[2].t, change: 6 }] };
+    const model = Panel.buildHistory(data, active, res, range);
+    assert.strictEqual(model.empty, false);
+    assert.strictEqual(JSON.stringify(model.roomKwh), JSON.stringify([["Salon", 4]]));
+    const html = Panel.renderPanelHtml(data, "B1", { period: "week", history: { range, model } });
+    assert.ok(html.includes("Consommation des 7 derniers jours"));
+    assert.ok(html.includes('data-period="year"'));
+    assert.ok(html.includes("tl-bar"));
+    const emptyModel = Panel.buildHistory(data, active, {}, range);
+    assert.strictEqual(emptyModel.empty, true);
+    const htmlEmpty = Panel.renderPanelHtml(data, "B1", { period: "month", history: { range, model: emptyModel } });
+    assert.ok(htmlEmpty.includes("Pas encore de statistiques"));
+    assert.ok(Panel.renderPanelHtml(data, "B1", { period: "year", history: { loading: true } }).includes("Chargement des statistiques"));
+    assert.ok(Panel.renderPanelHtml(data, "B1", { period: "year", history: { error: "boom" } }).includes("boom"));
+  },
+  activity_log_filter_and_more() {
+    const data = Panel.discoverPanelData(makeHass());
+    const ids = Panel.logIdsFor(data);
+    assert.ok(ids.includes("select.salon_ordre") && ids.includes("switch.vac_b2"));
+    const t = Date.now();
+    const entries = [];
+    for (let i = 0; i < 20; i++) entries.push({ entity_id: "select.salon_ordre", state: "eco", when: (t - i * 60000) / 1000 });
+    entries.push({ entity_id: "switch.vac_b2", state: "on", when: t / 1000 });
+    entries.push({ entity_id: "sensor.unrelated", state: "x", when: t / 1000 });
+    const all = Panel.renderLog(data, { entries }, "all", 15);
+    assert.ok(all.includes("Journal d'activité"));
+    assert.ok(all.includes("Ordre fil pilote : Éco") || all.includes("Ordre fil pilote : "));
+    assert.ok(all.includes("Voir plus (6)"));
+    const dep = Panel.renderLog(data, { entries }, "B2", 15);
+    assert.ok(dep.includes("Mode Vacances activé"));
+    assert.ok(!dep.includes("Ordre fil pilote"));
+    assert.ok(Panel.renderLog(data, { entries: [] }, "all", 15).includes("Aucun événement"));
+    assert.ok(Panel.renderLog(data, { error: "x" }, "all", 15).includes("Journal indisponible"));
+  },
+  element_fetches_statistics_and_logbook(done) {
+    const el = new Panel();
+    const hass = makeHass();
+    const ws = [];
+    hass.callWS = (msg) => { ws.push(msg); return Promise.resolve(msg.type === "logbook/get_events" ? [{ entity_id: "switch.vac_b1", state: "on", when: Date.now() / 1000 }] : {}); };
+    el.hass = hass;
+    assert.ok(ws.some((m) => m.type === "recorder/statistics_during_period" && m.period === "hour" && m.types[0] === "change"));
+    assert.ok(ws.some((m) => m.type === "logbook/get_events" && m.entity_ids.includes("climate.salon")));
+    el._onClick({ target: { closest: () => ({ dataset: { period: "year" } }) } });
+    assert.ok(ws.some((m) => m.period === "month"));
+    el._onChange({ target: { dataset: { action: "logfilter" }, value: "B1" } });
+    assert.strictEqual(el._logFilter, "B1");
+    el._onClick({ target: { closest: () => ({ dataset: { action: "logmore" } }) } });
+    assert.strictEqual(el._logLimit, 35);
   },
 };
 

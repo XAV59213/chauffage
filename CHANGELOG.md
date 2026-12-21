@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Panneau latéral : sélecteur Jour / Semaine / Mois / Année dans « Répartition & Historique ». Il affiche la consommation et le temps de chauffe par pièce et par bâtiment, avec un graphique dans le temps tiré des statistiques longue durée de Home Assistant. Nouveau « Journal d'activité » en bas du panneau (logbook filtrable par bâtiment ou radiateur, bouton « Voir plus »). Le temps de chauffe par pièce s'affiche désormais (clés des capteurs corrigées).
+
 ## 3.3.2
 
 - Correctif : le panneau latéral « Chauffage » n'apparaissait pas après le démarrage (l'entrée du central en cours de setup était ignorée et le panneau était aussitôt retiré).
