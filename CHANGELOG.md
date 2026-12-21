@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.2.2
 
 - **Éco régulé sur sa consigne** (option activée par défaut sur le thermostat central, `regulate_eco`) : en mode Éco (calendrier inactif, absence ou choix manuel), l'ordre Éco est envoyé sous `consigne_eco - 0,5 °C` et Arrêt au-dessus de `consigne_eco`, sans jamais remonter en Confort. Désactivable si la régulation Éco est déjà gérée par l'abaissement interne des radiateurs.
 - **Mode Vacances par bâtiment** : nouvel interrupteur `Mode vacances` sur chaque thermostat central, avec date de fin facultative (`AAAA-MM-JJ`) et choix de l'ordre : **Arrêt avec garde-fou hors-gel à 7 °C** (hystérésis 1 °C, et Hors-gel si la sonde est KO, par défaut) ou **Hors-gel** direct. Badge 🏖️ Vacances dans la carte Lovelace. Priorités : **Vacances > Fenêtre ouverte > Absence > Calendrier**.
