@@ -66,7 +66,15 @@ async def test_meter_on_relay_device(hass: HomeAssistant) -> None:
     assert metered.native_value == 1.0
     hass.states.async_set("sensor.radiateur_energy", "x")
     metered._update()
-    assert metered.native_value is None
+    # Compteur indisponible : la dernière valeur complète est gardée (pas de fausse remise à zéro).
+    assert metered.native_value == 1.0
+    total = _sensor(hass, "electric_heater_central_conso_total")
+    hass.states.async_set("sensor.radiateur_energy", "6346.03", {"unit_of_measurement": "kWh"})
+    total._update()
+    assert total.native_value == 6346.03
+    hass.states.async_set("sensor.radiateur_energy", "unavailable")
+    total._update()
+    assert total.native_value == 6346.03, "total_increasing ne doit jamais retomber pendant un redémarrage"
     assert stats._kwh(None) is None and stats._kwh(State("sensor.a", "x")) is None
     # Option explicite prioritaire, puis compteur perdu
     assert stats.room_energy_sensor(hass, SimpleNamespace(data={}, options={"energy_sensor": "sensor.autre"})) == "sensor.autre"

@@ -228,7 +228,7 @@ const tests = {
     assert.ok(html.includes("Conso 7 derniers jours"));
     assert.ok(html.includes("Chauffe 7 derniers jours"));
     assert.ok(html.includes('data-chart-period="week"'));
-    assert.ok(html.includes("6.00 kWh"), "KPI global = statistiques de la période");
+    assert.ok(html.includes("4.00 kWh"), "KPI global = somme des compteurs des pièces sur la période");
     assert.ok(html.includes("⚡ 4.00 kWh"), "tuile radiateur = statistiques de la période");
     assert.ok(html.includes('class="period-bar"'));
     const mRange = Panel.periodRange("month", now);
@@ -265,7 +265,7 @@ const tests = {
       "sensor.salon_chauffe_total": [{ start: at(2026, 2), change: 12 }],
     };
     const years = Panel.buildYears(data, active, res, range);
-    assert.strictEqual(JSON.stringify(years.map((y) => [y.year, y.kwh])), JSON.stringify([[2026, 80], [2025, 150]]), "récente → ancienne, seulement avec données");
+    assert.strictEqual(JSON.stringify(years.map((y) => [y.year, y.kwh])), JSON.stringify([[2026, 30], [2025, 60]]), "récente → ancienne, seulement avec données (compteurs des pièces)");
     const html = Panel.renderPanelHtml(data, "B1", { period: "day", chartPeriod: "years", chartHistory: { range, result: res, model: Panel.buildHistory(data, active, res, range) } });
     assert.ok(html.includes("Consommation par année"));
     assert.ok(html.includes('data-chart-year="2026"') && html.includes('data-chart-year="2025"'));
@@ -275,6 +275,30 @@ const tests = {
     const h2025 = Panel.renderPanelHtml(data, "B1", { chartPeriod: "years", chartYear: 2025, chartHistory: { range, result: res, model: Panel.buildHistory(data, active, res, range) } });
     assert.ok(h2025.includes("en 2025") && h2025.includes("60.00 kWh"));
     assert.ok(h2025.includes('data-chart-period="years"'));
+  },
+  kpi_ignores_false_reset_of_building_total() {
+    // Prod v3.3.5 : le total maison (total_increasing) a eu de fausses remises à zéro au redémarrage
+    // (change 19034 puis 6345.77 kWh) ; la KPI « Conso aujourd'hui » affichait 25389.74 kWh.
+    const now = new Date(2026, 11, 21, 12, 45);
+    const range = Panel.periodRange("day", now);
+    const data = Panel.discoverPanelData(makeHass());
+    const active = data.buildings.find((b) => b.id === "B1");
+    const h = (i) => range.buckets[i].t;
+    const res = {
+      "sensor.maison_total": [0.7, 1.5, 1, 0.9, 1.4, 0.9, 0.4, 1.4, 0.8, 1, 19034, 6345.77].map((c, i) => ({ start: h(i), change: c })),
+      "sensor.salon_total": [0.5, 1, 0.5].map((c, i) => ({ start: h(i), change: c })),
+      "sensor.radiateur_chambre_energy": [0.2, 0.5, 0.3].map((c, i) => ({ start: h(i), change: c })),
+    };
+    const model = Panel.buildHistory(data, active, res, range);
+    assert.ok(Math.abs(model.kwhTotal - 3.0) < 1e-9, "somme des compteurs des pièces, pas le faux change du total maison : " + model.kwhTotal);
+    assert.ok(model.timeline.series.every((v) => v < 10));
+    const hd = Panel.renderPanelHtml(data, "B1", { period: "day", history: { range, model } });
+    assert.ok(hd.includes("6.00 kWh"), "Aujourd'hui = capteurs du jour (global_conso_jour)");
+    assert.ok(!hd.includes("25389"));
+    const wk = Panel.periodRange("week", now);
+    const wres = { "sensor.maison_total": [{ start: wk.buckets[6].t, change: 25389.74 }], "sensor.salon_total": [{ start: wk.buckets[6].t, change: 7 }], "sensor.radiateur_chambre_energy": [{ start: wk.buckets[6].t, change: 4.44 }] };
+    const hw = Panel.renderPanelHtml(data, "B1", { period: "week", history: { range: wk, model: Panel.buildHistory(data, active, wres, wk) } });
+    assert.ok(hw.includes("11.44 kWh") && !hw.includes("25389"), "7 jours : compteurs des pièces");
   },
   room_energy_uses_real_meter_and_log_ids_are_entities() {
     const data = Panel.discoverPanelData(makeHass());
