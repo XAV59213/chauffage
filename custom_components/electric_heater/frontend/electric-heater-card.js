@@ -706,6 +706,20 @@ class ElectricHeaterCard extends HTMLElement {
     if (centralSt && centralSt.attributes.hors_saison) {
       chips.push(`<div class="chip warn" data-id="${_esc(e.central)}" title="${_esc((centralSt.attributes.raison_hors_saison || "") + "")}">🍂 Hors saison</div>`);
     }
+    if (centralSt && centralSt.attributes.vacances) {
+      const fin = centralSt.attributes.vacances_fin ? ` (jusqu'au ${_esc(centralSt.attributes.vacances_fin)})` : "";
+      chips.push(`<div class="chip warn" data-id="${_esc(e.central)}" title="Mode vacances actif${fin}">🏖️ Vacances${fin}</div>`);
+    }
+    const unsupRooms = (e.radiateurs || [])
+      .map((id) => ({ id, st: st(id) }))
+      .filter((x) => x.st && x.st.attributes && x.st.attributes.ordre_non_supporte);
+    if (unsupRooms.length) {
+      const labels = unsupRooms.map((x) => {
+        const nom = (x.st.attributes.friendly_name || x.id).replace(/^Radiateur\s+/i, "");
+        return `${nom} (${x.st.attributes.ordre_non_supporte} → repli Confort)`;
+      });
+      alerts += `<div class="alert" style="background:rgba(255,152,0,.15);color:var(--warning-color,#ff9800)">⚠️ Ordre fil pilote non supporté : ${_esc(labels.join(" · "))}</div>`;
+    }
     if (fen && Number(fen.state) > 0) {
       const l = fen.attributes.fenetres || [];
       alerts += `<div class="alert" style="background:rgba(255,152,0,.15);color:var(--warning-color,#ff9800)">

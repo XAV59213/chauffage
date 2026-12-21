@@ -63,8 +63,19 @@ from .const import (
     CONF_POWER,
     CONF_ENERGY_SENSOR,
     CONF_HEATING_CALENDAR,
+    CONF_AWAY_DELAY,
     CONF_PRESENCE_AWAY_MODE,
+    CONF_PRESENCE_ENTITIES,
     CONF_PRESENCE_SENSOR,
+    CONF_REGULATE_ECO,
+    CONF_VACATION_END_DATE,
+    CONF_VACATION_MODE,
+    DEFAULT_AWAY_DELAY,
+    DEFAULT_REGULATE_ECO,
+    DEFAULT_VACATION_MODE,
+    NEW_DEFAULT_WINDOW_MODE,
+    VACATION_MODE_LABELS,
+    VACATION_MODES,
     CONF_TEMP_METHOD,
     CONF_TEMP_METHOD_AVERAGE,
     CONF_TEMP_METHOD_REFERENCE,
@@ -88,7 +99,21 @@ _TEMP_SENSOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
 )
 _PRESENCE_SENSOR = selector.EntitySelector(
-    selector.EntitySelectorConfig(domain="sensor")
+    selector.EntitySelectorConfig(domain=["sensor", "binary_sensor", "person", "group"])
+)
+_PRESENCE_ENTITIES = selector.EntitySelector(
+    selector.EntitySelectorConfig(
+        domain=["person", "group", "binary_sensor", "sensor"], multiple=True
+    )
+)
+_VACATION_MODE = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[
+            selector.SelectOptionDict(value=m, label=VACATION_MODE_LABELS[m])
+            for m in VACATION_MODES
+        ],
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    )
 )
 _CALENDAR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain=["calendar", "schedule"])
@@ -275,7 +300,7 @@ def _persons_field(d: dict[str, Any], hass: HomeAssistant | None) -> dict[vol.Ma
     return {vol.Optional(CONF_PERSONS, description={"suggested_value": current}): sel}
 
 
-def _central_schema(defaults: dict[str, Any] | None = None, hass: HomeAssistant | None = None) -> vol.Schema:
+def _central_schema(defaults: dict[str, Any] | None = None, hass: HomeAssistant | None = None, is_new: bool = False) -> vol.Schema:
     d = defaults or {}
     schema: dict[vol.Marker, Any] = {
         vol.Optional(CONF_NAME, default=d.get(CONF_NAME, "Thermostat virtuel")): str,
@@ -316,14 +341,36 @@ def _central_schema(defaults: dict[str, Any] | None = None, hass: HomeAssistant 
         }
     )
     schema.update(_with_default(CONF_PRESENCE_SENSOR, _PRESENCE_SENSOR, d))
+    pe_default = [str(x) for x in (d.get(CONF_PRESENCE_ENTITIES) or []) if x]
+    schema[vol.Optional(CONF_PRESENCE_ENTITIES, description={"suggested_value": pe_default})] = _PRESENCE_ENTITIES
+    schema[
+        vol.Required(CONF_AWAY_DELAY, default=d.get(CONF_AWAY_DELAY, DEFAULT_AWAY_DELAY))
+    ] = _int_number(0, 120, "min")
     schema.update(_persons_field(d, hass))
     schema.update(_windows_field(d, hass))
+    win_default = NEW_DEFAULT_WINDOW_MODE if is_new else DEFAULT_WINDOW_MODE
     schema.update(
         {
             vol.Required(
                 CONF_WINDOW_MODE,
-                default=d.get(CONF_WINDOW_MODE, DEFAULT_WINDOW_MODE),
+                default=d.get(CONF_WINDOW_MODE, win_default),
             ): _WINDOW_MODE,
+            vol.Required(
+                CONF_REGULATE_ECO,
+                default=d.get(CONF_REGULATE_ECO, DEFAULT_REGULATE_ECO),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_VACATION_MODE,
+                default=(
+                    d.get(CONF_VACATION_MODE)
+                    if d.get(CONF_VACATION_MODE) in VACATION_MODES
+                    else DEFAULT_VACATION_MODE
+                ),
+            ): _VACATION_MODE,
+            vol.Optional(
+                CONF_VACATION_END_DATE,
+                description={"suggested_value": d.get(CONF_VACATION_END_DATE) or ""},
+            ): selector.TextSelector(),
             vol.Required(
                 CONF_ABOVE_TARGET_MODE,
                 default=(d.get(CONF_ABOVE_TARGET_MODE) if d.get(CONF_ABOVE_TARGET_MODE) in ABOVE_TARGET_MODES else DEFAULT_ABOVE_TARGET_MODE),
@@ -602,12 +649,25 @@ class ElectricHeaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             else DEFAULT_CALENDAR_OFF_MODE
                         ),
                         CONF_WINDOW_MODE: user_input.get(
-                            CONF_WINDOW_MODE, DEFAULT_WINDOW_MODE
+                            CONF_WINDOW_MODE, NEW_DEFAULT_WINDOW_MODE
                         ),
+                        CONF_REGULATE_ECO: user_input.get(
+                            CONF_REGULATE_ECO, DEFAULT_REGULATE_ECO
+                        ),
+                        CONF_VACATION_MODE: (
+                            user_input.get(CONF_VACATION_MODE)
+                            if user_input.get(CONF_VACATION_MODE) in VACATION_MODES
+                            else DEFAULT_VACATION_MODE
+                        ),
+                        CONF_VACATION_END_DATE: str(
+                            user_input.get(CONF_VACATION_END_DATE) or ""
+                        ).strip(),
                         CONF_PRESENCE_AWAY_MODE: user_input.get(
                             CONF_PRESENCE_AWAY_MODE, PRESET_ECO
                         ),
                         CONF_PRESENCE_SENSOR: user_input.get(CONF_PRESENCE_SENSOR),
+                        CONF_PRESENCE_ENTITIES: user_input.get(CONF_PRESENCE_ENTITIES) or [],
+                        CONF_AWAY_DELAY: user_input.get(CONF_AWAY_DELAY, DEFAULT_AWAY_DELAY),
                         CONF_NOTIFY_SERVICE: notify_list(user_input.get(CONF_NOTIFY_SERVICE)),
                         CONF_PERSONS: user_input.get(CONF_PERSONS) or [],
                         CONF_ABOVE_TARGET_MODE: user_input.get(CONF_ABOVE_TARGET_MODE),
@@ -641,7 +701,7 @@ class ElectricHeaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="central",
             data_schema=_form(_with_fields(
-                _thermostat_building_field(self.hass), _central_schema(defaults, self.hass)
+                _thermostat_building_field(self.hass), _central_schema(defaults, self.hass, is_new=True)
             )),
             errors=errors,
         )
@@ -820,6 +880,10 @@ class ElectricHeaterOptionsFlow(config_entries.OptionsFlow):
                     CONF_WEATHER: user_input.get(CONF_WEATHER),
                     CONF_HEATING_CALENDAR: user_input.get(CONF_HEATING_CALENDAR),
                     CONF_PRESENCE_SENSOR: user_input.get(CONF_PRESENCE_SENSOR),
+                    CONF_PRESENCE_ENTITIES: user_input.get(CONF_PRESENCE_ENTITIES) or [],
+                    CONF_VACATION_END_DATE: str(
+                        user_input.get(CONF_VACATION_END_DATE) or ""
+                    ).strip(),
                     CONF_NOTIFY_SERVICE: notify_list(user_input.get(CONF_NOTIFY_SERVICE)),
                     CONF_PERSONS: user_input.get(CONF_PERSONS) or [],
                     CONF_WINDOW_SENSORS: _normalize_windows(

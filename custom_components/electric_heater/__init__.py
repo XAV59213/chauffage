@@ -41,7 +41,7 @@ from .frontend import async_register_card
 from .temps import clean_setpoints
 from .notifications import HeaterNotifier
 
-PLATFORMS = ["climate", "sensor", "binary_sensor"]
+PLATFORMS = ["climate", "sensor", "binary_sensor", "switch"]
 
 
 @dataclass

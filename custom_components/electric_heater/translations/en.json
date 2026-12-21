@@ -36,7 +36,7 @@
           "calendar_off_mode": "Mode when calendar inactive (Eco recommended, never Off)",
           "presence_away_mode": "Mode when nobody is home",
           "window_sensors": "Window / opening sensors (whole house)",
-          "window_mode": "Mode when a window is open (Frost protection recommended)",
+          "window_mode": "Mode when a window is open (Off recommended)",
           "above_target_mode": "Order when the room is above the setpoint (Off by default; Eco is only for away / open window)",
           "hysteresis": "Comfort hysteresis (C)",
           "window_off_delay": "Delay before window-open cut (s)",
@@ -52,7 +52,12 @@
           "seuil_exterieur": "Outdoor threshold for off-season (C, 24h avg, 1 C hyst.)",
           "notify_service": "Extra notify services (several allowed, e.g. mum's and dad's mobile apps)",
           "persons": "People tracked for “Present” (empty = automatic, devices excluded)",
-          "building_entry_id": "Building"
+          "building_entry_id": "Building",
+          "regulate_eco": "Regulate Eco to its own setpoint (Eco below, Off above)",
+          "vacation_mode": "Vacation mode order",
+          "vacation_end_date": "Vacation end date (optional, YYYY-MM-DD)",
+          "presence_entities": "Persons or groups for away detection (optional)",
+          "away_delay": "Delay before house is considered empty (min)"
         }
       },
       "room": {
@@ -89,7 +94,7 @@
           "calendar_off_mode": "Mode when calendar inactive (Eco recommended, never Off)",
           "presence_away_mode": "Mode when nobody is home",
           "window_sensors": "Window / opening sensors (whole house)",
-          "window_mode": "Mode when a window is open (Frost protection recommended)",
+          "window_mode": "Mode when a window is open (Off recommended)",
           "above_target_mode": "Order when the room is above the setpoint (Off by default; Eco is only for away / open window)",
           "hysteresis": "Comfort hysteresis (C)",
           "window_off_delay": "Delay before window-open cut (s)",
@@ -105,7 +110,12 @@
           "seuil_exterieur": "Outdoor threshold for off-season (C, 24h avg, 1 C hyst.)",
           "notify_service": "Extra notify services (several allowed, e.g. mum's and dad's mobile apps)",
           "persons": "People tracked for “Present” (empty = automatic, devices excluded)",
-          "building_entry_id": "Building"
+          "building_entry_id": "Building",
+          "regulate_eco": "Regulate Eco to its own setpoint (Eco below, Off above)",
+          "vacation_mode": "Vacation mode order",
+          "vacation_end_date": "Vacation end date (optional, YYYY-MM-DD)",
+          "presence_entities": "Persons or groups for away detection (optional)",
+          "away_delay": "Delay before house is considered empty (min)"
         }
       },
       "reconfigure_room": {
@@ -180,7 +190,7 @@
           "calendar_off_mode": "Mode when calendar inactive (Eco recommended, never Off)",
           "presence_away_mode": "Mode when nobody is home",
           "window_sensors": "Window / opening sensors (whole house)",
-          "window_mode": "Mode when a window is open (Frost protection recommended)",
+          "window_mode": "Mode when a window is open (Off recommended)",
           "above_target_mode": "Order when the room is above the setpoint (Off by default; Eco is only for away / open window)",
           "hysteresis": "Comfort hysteresis (C)",
           "window_off_delay": "Delay before window-open cut (s)",
@@ -196,7 +206,12 @@
           "fin_saison": "Season end (MM-DD, e.g. 04-15)",
           "capteur_temperature_exterieure": "Outdoor sensor / weather (optional, stops if too warm)",
           "seuil_exterieur": "Outdoor threshold for off-season (C, 24h avg, 1 C hyst.)",
-          "building_entry_id": "Building"
+          "building_entry_id": "Building",
+          "regulate_eco": "Regulate Eco to its own setpoint (Eco below, Off above)",
+          "vacation_mode": "Vacation mode order",
+          "vacation_end_date": "Vacation end date (optional, YYYY-MM-DD)",
+          "presence_entities": "Persons or groups for away detection (optional)",
+          "away_delay": "Delay before house is considered empty (min)"
         }
       },
       "room": {
@@ -365,6 +380,11 @@
       "saison_chauffe": {
         "name": "Saison de chauffe"
       }
+    },
+    "switch": {
+      "mode_vacances": {
+        "name": "Vacation mode"
+      }
     }
   },
   "issues": {
@@ -379,6 +399,10 @@
     "thermostat_sans_batiment": {
       "title": "Thermostat « {name} » has no building",
       "description": "The building of thermostat « {name} » was removed. The thermostat and its radiators keep working. Create a building, then choose it in the thermostat's configuration (Building field): its radiators follow."
+    },
+    "ordre_non_supporte": {
+      "title": "Unsupported pilot wire order on {piece}",
+      "description": "Relay {relais} for room {piece} does not support order {ordre}. The integration falls back to Comfort regulated to the preset setpoint."
     }
   },
   "exceptions": {

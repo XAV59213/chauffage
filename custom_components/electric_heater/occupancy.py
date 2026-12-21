@@ -1,4 +1,4 @@
-"""Presence : uniquement le capteur choisi sur le thermostat."""
+"""Presence : capteur, entités person / group choisies sur le thermostat."""
 from __future__ import annotations
 from typing import Any
 
@@ -13,6 +13,9 @@ _STRONG_HINTS = (
     "tablette", "tablet", "ipad", "iphone", "android", "mqtt", "telephone", "téléphone",
     "smartphone", "galaxy", "pixel", "macbook", "laptop", "chromecast", "freebox",
 )
+
+_ABSENT_STATES = {"off", "false", "not_home", "away", "personne", "0"}
+_PRESENT_STATES = {"on", "true", "home"}
 
 
 def _words(text: str) -> set[str]:
@@ -49,12 +52,34 @@ def present_names(hass: HomeAssistant, data: dict[str, Any] | None) -> list[str]
 
 
 def occupancy_count(hass: HomeAssistant, sensor_id: str | None) -> int:
+    """Nombre de personnes présentes d'après une entité (sensor, binary_sensor, person, group)."""
     if not sensor_id:
         return 0
     state = hass.states.get(sensor_id)
     if not state or state.state in ("unknown", "unavailable"):
         return 0
+    raw = str(state.state).strip().lower()
+    domain = sensor_id.split(".", 1)[0]
+    if domain == "person":
+        return 1 if raw == "home" else 0
+    if domain == "group":
+        members = state.attributes.get("entity_id")
+        if isinstance(members, (list, tuple)) and members:
+            present = sum(
+                1
+                for mid in members
+                if (mst := hass.states.get(str(mid))) is not None
+                and str(mst.state).strip().lower() in _PRESENT_STATES
+            )
+            if present > 0:
+                return present
+        return 1 if raw in _PRESENT_STATES else 0
     try:
-        return int(float(state.state))
+        return max(0, int(float(raw)))
     except (TypeError, ValueError):
-        return 0 if str(state.state).lower() in ("off", "false", "not_home", "personne") else 1
+        return 0 if raw in _ABSENT_STATES else 1
+
+
+def occupancy_count_sources(hass: HomeAssistant, sources: list[str]) -> int:
+    """Total des personnes présentes sur l'ensemble des sources de présence configurées."""
+    return sum(occupancy_count(hass, eid) for eid in sources if eid)

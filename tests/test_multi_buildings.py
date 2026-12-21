@@ -140,7 +140,8 @@ async def test_single_building_ids_frozen(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     reg = er.async_get(hass)
     ours = sorted((e.unique_id, e.entity_id) for e in reg.entities.values() if e.platform == DOMAIN)
-    assert ours == sorted(FROZEN + GLOBAL)
+    vacation = [("electric_heater_central_mode_vacances", "switch.thermostat_virtuel_vacation_mode")]
+    assert ours == sorted(FROZEN + GLOBAL + vacation)
     devices = dr.async_get(hass)
     central_dev = _dev(devices, (DOMAIN, "electric_heater_central"))
     room_dev = _dev(devices, (DOMAIN, "room_ROOMID"))
@@ -162,7 +163,7 @@ async def test_single_building_ids_frozen(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_reload(central.entry_id)
     await hass.async_block_till_done()
     assert len([e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("type") == BUILDING]) == 1
-    assert sorted((e.unique_id, e.entity_id) for e in reg.entities.values() if e.platform == DOMAIN) == sorted(FROZEN + GLOBAL)
+    assert sorted((e.unique_id, e.entity_id) for e in reg.entities.values() if e.platform == DOMAIN) == sorted(FROZEN + GLOBAL + vacation)
 
 
 async def test_migration(hass: HomeAssistant) -> None:

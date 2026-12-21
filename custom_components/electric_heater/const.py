@@ -121,6 +121,28 @@ CONF_WINDOW_MODE = "window_mode"
 # Modes proposés quand une fenêtre est ouverte
 WINDOW_MODES = [PRESET_FROST_PROTECTION, PRESET_OFF]  # Eco retiré : fenêtre ouverte → Hors-gel (ancien réglage Eco migré)
 DEFAULT_WINDOW_MODE = PRESET_FROST_PROTECTION
+# Nouvelles installations : Arrêt par défaut à l'ouverture de fenêtre (les existantes gardent leur réglage).
+NEW_DEFAULT_WINDOW_MODE = PRESET_OFF
+# Régulation de l'Eco sur sa propre consigne (Eco sous consigne - hystérésis, Arrêt au-dessus)
+CONF_REGULATE_ECO = "regulate_eco"
+DEFAULT_REGULATE_ECO = True
+# Absence : entités person / group supplémentaires + délai avant de considérer la maison vide (min)
+CONF_PRESENCE_ENTITIES = "presence_entities"
+CONF_AWAY_DELAY = "away_delay"
+DEFAULT_AWAY_DELAY = 0
+# Mode Vacances (par bâtiment)
+CONF_VACATION_MODE = "vacation_mode"
+VACATION_MODE_OFF_GUARD = "off_guard"
+VACATION_MODE_FROST = "frost_protection"
+VACATION_MODES = [VACATION_MODE_OFF_GUARD, VACATION_MODE_FROST]
+DEFAULT_VACATION_MODE = VACATION_MODE_OFF_GUARD
+VACATION_MODE_LABELS = {
+    VACATION_MODE_OFF_GUARD: "Arret avec garde-fou hors-gel (7 C)",
+    VACATION_MODE_FROST: "Hors-gel",
+}
+CONF_VACATION_END_DATE = "vacation_end_date"
+VACATION_FROST_FLOOR = 7.0
+VACATION_FROST_HYSTERESIS = 1.0
 # Ordre envoyé quand la pièce dépasse la consigne
 CONF_ABOVE_TARGET_MODE = "above_target_mode"
 # Eco = absence uniquement (fenêtre ouverte → Hors-gel) ; au-dessus de la consigne : Arrêt.
@@ -184,6 +206,7 @@ EVENT_WINDOWS_CHANGED = f"{DOMAIN}_windows_changed"
 EVENT_CENTRAL_COMMAND = f"{DOMAIN}_central_command"
 SIGNAL_SETPOINTS_UPDATED = f"{DOMAIN}_setpoints_updated_{{}}"
 SIGNAL_BUILDING_RENAMED = f"{DOMAIN}_building_renamed"
+SIGNAL_VACATION_CHANGED = f"{DOMAIN}_vacation_changed_{{}}"
 
 VERSION = "3.2.1"
 CONF_ENERGY_SENSOR = "energy_sensor"  # compteur kWh du radiateur (vide = auto)

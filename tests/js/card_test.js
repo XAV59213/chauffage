@@ -173,6 +173,17 @@ tests.render_single_building_without_tabs = () => {
   assert.ok(out.includes('<div class="title">Thermostat virtuel</div>'));
 };
 
+tests.render_vacation_badge_and_unsupported_alert = () => {
+  const hass = twoBuildings();
+  hass.states["climate.electric_heater_central"].attributes.vacances = true;
+  hass.states["climate.electric_heater_central"].attributes.vacances_fin = "2026-12-31";
+  hass.states["climate.salon_chauffage_salon"].attributes.ordre_non_supporte = "comfort_-1";
+  const out = html(hass, { batiment: "maison" });
+  assert.ok(out.includes("🏖️ Vacances (jusqu'au 2026-12-31)"), "badge vacances absent");
+  assert.ok(out.includes("⚠️ Ordre fil pilote non supporté"), "alerte ordre non supporte absente");
+  assert.ok(out.includes("comfort_-1 → repli Confort"), "detail repli absent");
+};
+
 let failed = 0;
 for (const [name, fn] of Object.entries(tests)) {
   try { fn(); console.log(`ok ${name}`); } catch (err) { failed += 1; console.log(`FAIL ${name}\n${err.stack}`); }
