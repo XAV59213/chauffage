@@ -25,6 +25,8 @@ async def test_room_temperature_follows_source(hass: HomeAssistant, caplog) -> N
     temp = "sensor.chambre_temperature_piece"
     room = next(e for e in hass.states.async_entity_ids("climate") if e != central)
     assert hass.states.get(temp).state == "16.0"
+    # Le panneau retrouve l'humidité et la pile via la sonde source exposée.
+    assert hass.states.get(temp).attributes["sonde"] == "sensor.chambre_temp"
     caplog.set_level(logging.INFO, logger="custom_components.electric_heater")
     caplog.clear()
     hass.states.async_set("sensor.chambre_temp", "unavailable")

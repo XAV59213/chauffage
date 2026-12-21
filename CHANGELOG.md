@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Panneau latéral : nouveaux blocs.
+  - « Températures des pièces » : une courbe par pièce, consigne en pointillés sur 24 h, moyenne et bande min/max sur 7 jours, 30 jours ou 12 mois, légende cliquable pour masquer une pièce. Un choix Température / Humidité affiche les courbes d'humidité.
+  - « Consommation par radiateur » : temps de chauffe et kWh de la période, 🔌 compteur réel ou ≈ estimation, ligne Σ Total.
+  - « Puissance des radiateurs » : mini-cartes avec la puissance en W et une courbe de la période, à partir du capteur de puissance de l'appareil du compteur lié.
+  - « Sondes » : température, humidité et pile de la sonde de chaque pièce, mise en évidence quand elle est indisponible.
+  - Le capteur « Température de la pièce » expose maintenant sa sonde source (attribut `sonde`).
+
 ## 3.3.4
 
 - Correctif panneau : la consommation par pièce sur 7 jours, 30 jours, 12 mois ou par année affichait 0.00 kWh. Le panneau utilise maintenant le compteur d'énergie réel lié au radiateur au lieu de l'estimation, avec conversion en kWh. Le « Journal d'activité » affichait « Journal indisponible (Unknown error) » : l'identifiant du bâtiment était envoyé au logbook comme une entité. Le vrai message d'erreur s'affiche désormais.
