@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.3
 
 - Panneau latéral : vue « Par année » dans « Répartition & Historique ». Elle montre la consommation et le temps de chauffe de chaque année civile qui a des statistiques (2026, 2025…, de la plus récente à la plus ancienne), avec le détail par pièce et par bâtiment de l'année choisie.
 - Panneau latéral : barre « Période » en haut (Aujourd'hui / 7 jours / 30 jours / 12 mois, périodes glissantes, ouverture toujours sur Aujourd'hui). Elle pilote les KPI consommation et temps de chauffe (« Conso aujourd'hui / 7 derniers jours / 30 derniers jours / 12 derniers mois »), les kWh et le temps de chauffe des tuiles radiateurs, ainsi que « Répartition & Historique ». Cette section garde son propre sélecteur, que l'on peut changer seul. Les valeurs viennent des statistiques longue durée.
