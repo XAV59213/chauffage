@@ -97,6 +97,13 @@ function makeHass() {
       "sensor.salon_chauffe_total": { state: "40", attributes: {} },
       "sensor.chambre_compteur_jour": { state: "1.7", attributes: { compteur: "sensor.radiateur_chambre_energy" } },
       "sensor.chambre_conso_total": { state: "0.0", attributes: {} },
+      "sensor.chambre_temp_piece": { state: "17.5", attributes: { sonde: "sensor.sonde_chambre_temperature" } },
+      "sensor.sonde_chambre_temperature": { state: "17.47", attributes: { device_class: "temperature" } },
+      "sensor.sonde_chambre_humidity": { state: "61.7", attributes: { device_class: "humidity" } },
+      "sensor.sonde_chambre_battery": { state: "15", attributes: { device_class: "battery" } },
+      "sensor.radiateur_chambre_energy": { state: "300", attributes: { device_class: "energy" } },
+      "sensor.radiateur_chambre_power": { state: "1450", attributes: { device_class: "power", unit_of_measurement: "W" } },
+      "sensor.salon_temp_piece": { state: "unavailable", attributes: {} },
       "select.salon_ordre": { state: "comfort", attributes: {} },
       "sensor.g_conso": { state: "6.0", attributes: { par_batiment: { Maison: 5.4, Dépendance: 0.6 } } },
       "sensor.g_chauffe": { state: "3.5", attributes: { par_batiment: { Maison: 3.0, Dépendance: 0.5 } } },
@@ -118,6 +125,13 @@ function makeHass() {
       "sensor.salon_chauffe_total": { platform: P, device_id: "DR1", translation_key: "chauffe_total" },
       "sensor.chambre_compteur_jour": { platform: P, device_id: "DR2", translation_key: "conso_compteur_jour" },
       "sensor.chambre_conso_total": { platform: P, device_id: "DR2", translation_key: "conso_total" },
+      "sensor.chambre_temp_piece": { platform: P, device_id: "DR2", translation_key: "temperature_piece" },
+      "sensor.salon_temp_piece": { platform: P, device_id: "DR1", translation_key: "temperature_piece" },
+      "sensor.sonde_chambre_temperature": { platform: "mqtt", device_id: "S2" },
+      "sensor.sonde_chambre_humidity": { platform: "mqtt", device_id: "S2" },
+      "sensor.sonde_chambre_battery": { platform: "mqtt", device_id: "S2" },
+      "sensor.radiateur_chambre_energy": { platform: "mqtt", device_id: "M2" },
+      "sensor.radiateur_chambre_power": { platform: "mqtt", device_id: "M2" },
       "select.salon_ordre": { platform: P, device_id: "DR1", translation_key: "ordre" },
       "sensor.g_chauffe": { platform: P, device_id: "D1", translation_key: "global_temps_chauffe_jour" },
     },
@@ -203,6 +217,7 @@ const tests = {
     assert.strictEqual(Panel.aggregateStat([], range).total, null);
     const data = Panel.discoverPanelData(makeHass());
     assert.deepStrictEqual(Array.from(Panel.statIdsFor(data)), ["sensor.maison_total", "sensor.radiateur_chambre_energy", "sensor.salon_chauffe_total", "sensor.salon_total"]);
+    assert.deepStrictEqual(Array.from(Panel.seriesIdsFor(data)), ["sensor.chambre_temp_piece", "sensor.radiateur_chambre_power", "sensor.salon_temp_piece", "sensor.sonde_chambre_humidity"]);
     const active = data.buildings.find((b) => b.id === "B1");
     const res = { "sensor.salon_total": [{ start: range.buckets[2].t / 1000, change: 4 }], "sensor.salon_chauffe_total": [{ start: range.buckets[2].t, change: 1.5 }], "sensor.maison_total": [{ start: range.buckets[2].t, change: 6 }] };
     const model = Panel.buildHistory(data, active, res, range);
@@ -271,6 +286,57 @@ const tests = {
     assert.strictEqual(Panel.wsError({ code: "unknown_error", message: "Unknown error" }), "Unknown error (unknown_error)");
     assert.strictEqual(Panel.wsError({ message: "Invalid entity ID x" }), "Invalid entity ID x");
   },
+  temperatures_sondes_conso_power() {
+    const data = Panel.discoverPanelData(makeHass());
+    const b1 = data.buildings.find((b) => b.id === "B1");
+    const ch = b1.rooms.find((r) => r.name === "Chambre");
+    const sa = b1.rooms.find((r) => r.name === "Salon");
+    assert.strictEqual(ch.humidityId, "sensor.sonde_chambre_humidity");
+    assert.strictEqual(ch.sondeBattery, 15);
+    assert.strictEqual(ch.powerId, "sensor.radiateur_chambre_power");
+    assert.strictEqual(ch.powerW, 1450);
+    assert.strictEqual(ch.kwhSource, "meter");
+    assert.strictEqual(sa.kwhSource, "estimate");
+    assert.strictEqual(sa.tempUnavailable, true);
+    assert.strictEqual(Panel.seriesRange("day").statPeriod, "5minute");
+    assert.strictEqual(Panel.seriesRange("week").statPeriod, "hour");
+    assert.strictEqual(Panel.seriesRange("year").statPeriod, "month");
+    const range = Panel.seriesRange("week", new Date(2026, 11, 21, 12, 0));
+    const t0 = range.start.getTime();
+    const result = {
+      "sensor.chambre_temp_piece": [0, 1, 2].map((i) => ({ start: t0 + i * 3600e3, mean: 19 + i * 0.2, min: 18.5, max: 20 })),
+      "sensor.sonde_chambre_humidity": [0, 1].map((i) => ({ start: t0 + i * 3600e3, mean: 60 + i })),
+      "sensor.radiateur_chambre_power": [0, 1, 2].map((i) => ({ start: t0 + i * 3600e3, mean: i * 500 })),
+    };
+    const html = Panel.renderTemperatures(b1, { range, result, setpoints: {} }, {});
+    assert.ok(html.includes("Températures des pièces · Maison"));
+    assert.ok(html.includes('class="lc-line"') && html.includes('class="lc-band"'), "moyenne + bande min/max");
+    assert.ok(html.includes('data-temp-room="climate.chambre"'));
+    const hidden = Panel.renderTemperatures(b1, { range, result }, { tempHidden: ["climate.chambre"] });
+    assert.ok(hidden.includes('lc-key off'));
+    const hum = Panel.renderTemperatures(b1, { range, result }, { tempKind: "humidity" });
+    assert.ok(hum.includes("Humidité des pièces") && hum.includes("%</text>"));
+    const day = Panel.seriesRange("day", new Date(2026, 11, 21, 12, 0));
+    const sp = { "climate.chambre": [{ s: "auto", a: { temperature: 19 }, lu: day.start.getTime() / 1000 + 60 }] };
+    assert.strictEqual(Panel.setpointPoints(sp["climate.chambre"])[0].mean, 19);
+    const dres = { "sensor.chambre_temp_piece": [{ start: day.start.getTime() + 600e3, mean: 19 }, { start: day.start.getTime() + 1200e3, mean: 19.4 }] };
+    const dhtml = Panel.renderTemperatures(b1, { range: day, result: dres, setpoints: sp }, {});
+    assert.ok(dhtml.includes('class="lc-sp"') && dhtml.includes("maintenant") && dhtml.includes("consigne"));
+    assert.ok(Panel.renderTemperatures(b1, { range, result: {} }, {}).includes("Pas encore de données"));
+    assert.ok(Panel.renderTemperatures(b1, { loading: true }, {}).includes("Chargement des courbes"));
+    const sondes = Panel.renderSondes(b1);
+    assert.ok(sondes.includes("💧 62 %") && sondes.includes("🔋 15 %") && sondes.includes("sd-bat low"));
+    assert.ok(sondes.includes("Indisponible") && sondes.includes("sd-row ko"));
+    const conso = Panel.renderConsoTable(b1, { kwh: (r) => (r.name === "Chambre" ? 1.7 : 3.9), heat: (r) => (r.name === "Chambre" ? 1.5 : 2) }, "aujourd'hui");
+    assert.ok(conso.includes("🔌 compteur réel · ≈ estimation"));
+    assert.ok(conso.includes("Σ") && conso.includes("5.60 kWh") && conso.includes("3 h 30"));
+    assert.ok(conso.includes('title="compteur réel"') && conso.includes('title="estimation"'));
+    const pw = Panel.renderPowerCards(b1, { result });
+    assert.ok(pw.includes("1450 W") && pw.includes("spark-line"));
+    assert.ok(!pw.includes(">Salon<"), "pas de carte sans capteur de puissance");
+    const full = Panel.renderPanelHtml(data, "B1", {});
+    assert.ok(full.includes("Consommation par radiateur") && full.includes("Sondes · Maison") && full.includes("Puissance des radiateurs"));
+  },
   activity_log_filter_and_more() {
     const data = Panel.discoverPanelData(makeHass());
     const ids = Panel.logIdsFor(data);
@@ -305,6 +371,14 @@ const tests = {
     assert.strictEqual(el._period, "day");
     assert.strictEqual(el._chartPeriod, "week");
     assert.ok(ws.some((m) => m.period === "day" && m.type === "recorder/statistics_during_period"));
+    assert.ok(ws.some((m) => m.type === "recorder/statistics_during_period" && m.period === "5minute" && m.types.includes("min")));
+    assert.ok(ws.some((m) => m.type === "history/history_during_period" && m.entity_ids.includes("climate.chambre")));
+    el._onClick({ target: { closest: () => ({ dataset: { tempRoom: "climate.salon" } }) } });
+    assert.ok(el._tempHidden.includes("climate.salon"));
+    el._onClick({ target: { closest: () => ({ dataset: { tempRoom: "climate.salon" } }) } });
+    assert.ok(!el._tempHidden.includes("climate.salon"));
+    el._onClick({ target: { closest: () => ({ dataset: { tempKind: "humidity" } }) } });
+    assert.strictEqual(el._tempKind, "humidity");
     el._onClick({ target: { closest: () => ({ dataset: { chartYear: "2025" } }) } });
     assert.strictEqual(el._chartYear, 2025);
     el._onClick({ target: { closest: () => ({ dataset: { period: "year" } }) } });

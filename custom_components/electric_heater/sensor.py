@@ -256,6 +256,11 @@ class RoomTemperatureSensor(SourceAvailabilityMixin, RoomEntity, SensorEntity):
         self._sensor = entry.data[CONF_TEMPERATURE_SENSOR]
         self._attr_unique_id = f"electric_heater_room_{entry.entry_id}_temperature"
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Sonde source (le panneau y retrouve l'humidité et la pile du même appareil)."""
+        return {"sonde": self._sensor}
+
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(
             async_track_state_change_event(self.hass, [self._sensor], self._update)

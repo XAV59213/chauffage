@@ -134,6 +134,160 @@
     return '<div class="card chart-card chart-wide"><div class="card-title">📆 Consommation par année <span class="muted">· touchez une année pour le détail</span></div><div class="year-list">' + rows + "</div></div>";
   }
 
+  const ROOM_COLORS = ["#f97316", "#3b82f6", "#22c55e", "#a855f7", "#eab308", "#ec4899", "#14b8a6", "#ef4444", "#6366f1", "#84cc16"];
+
+  /** Statistiques des courbes (températures, humidité, puissance) : 24 h au pas de 5 min, sinon heure/jour/mois. */
+  function seriesRange(period, now = new Date()) {
+    if (!period || period === "day") return { period: "day", statPeriod: "5minute", start: new Date(now.getTime() - 86400000), end: now };
+    const r = periodRange(period, now);
+    return { period, statPeriod: { week: "hour", month: "day", year: "month" }[period] || r.statPeriod, start: r.start, end: now };
+  }
+
+  function seriesIdsFor(data) {
+    const ids = [];
+    for (const b of data.buildings) for (const r of b.rooms) ids.push(r.tempStatId, r.humidityId, r.powerId);
+    return [...new Set(ids.filter(Boolean))].sort();
+  }
+
+  function toPoints(rows) {
+    return (rows || [])
+      .map((row) => ({ t: _ts(row.start), mean: Number(row.mean ?? row.state), min: Number(row.min), max: Number(row.max) }))
+      .filter((x) => x.t !== null && Number.isFinite(x.mean));
+  }
+
+  /** Consigne (attribut temperature du climate) depuis history/history_during_period, formats compact et complet. */
+  function setpointPoints(rows) {
+    const out = [];
+    for (const row of rows || []) {
+      const a = row.a || row.attributes;
+      const t = row.lu !== undefined ? _ts(row.lu) : _ts(row.last_updated || row.last_changed);
+      if (a && t !== null && Number.isFinite(Number(a.temperature))) out.push({ t, mean: Number(a.temperature) });
+    }
+    return out;
+  }
+
+  function fmtAxisTime(ms, period) {
+    const d = new Date(ms);
+    if (period === "day") return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    if (period === "year") return MONTHS[d.getMonth()];
+    return d.getDate() + " " + MONTHS[d.getMonth()];
+  }
+
+  function _path(points, x, y) {
+    return points.map((pt, i) => (i ? "L" : "M") + x(pt.t).toFixed(1) + " " + y(pt.mean).toFixed(1)).join(" ");
+  }
+
+  /** Graphique SVG multi-courbes (sans dépendance) : moyenne, bande min/max, consigne en pointillés. */
+  function renderLineChart(lines, range, { unit = "°C", hidden = [], band = false, wide = false } = {}) {
+    const visible = lines.filter((l) => !hidden.includes(l.id) && l.points.length);
+    const W = wide ? 1100 : 640, H = wide ? 280 : 230, L = 38, R = 10, T = 12, B = 26;
+    const vals = [];
+    for (const l of visible) {
+      for (const pt of l.points) { vals.push(pt.mean); if (band && Number.isFinite(pt.min)) vals.push(pt.min, pt.max); }
+      for (const pt of l.setpoint || []) vals.push(pt.mean);
+    }
+    if (!vals.length) return '<div class="empty-mini">Toutes les pièces sont masquées.</div>';
+    let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
+    if (hi - lo < 2) { hi += 1; lo -= 1; }
+    const t0 = range.start.getTime(), t1 = range.end.getTime();
+    const x = (t) => L + ((Math.min(Math.max(t, t0), t1) - t0) / Math.max(1, t1 - t0)) * (W - L - R);
+    const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const ticks = [lo, (lo + hi) / 2, hi];
+    let svg = '<svg class="lc" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Graphique">';
+    for (const v of ticks) svg += '<line class="lc-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="lc-ax" x="' + (L - 6) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc((Math.round(v * 10) / 10) + (unit === "%" ? "%" : "°")) + "</text>";
+    [t0, (t0 + t1) / 2, t1].forEach((t, i) => {
+      svg += '<text class="lc-ax" x="' + x(t).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + ["start", "middle", "end"][i] + '">' + esc(i === 2 && range.period === "day" ? "maintenant" : fmtAxisTime(t, range.period)) + "</text>";
+    });
+    for (const l of visible) {
+      if (band) {
+        const bp = l.points.filter((pt) => Number.isFinite(pt.min) && Number.isFinite(pt.max));
+        if (bp.length > 1) {
+          const up = bp.map((pt) => x(pt.t).toFixed(1) + "," + y(pt.max).toFixed(1));
+          const dn = bp.slice().reverse().map((pt) => x(pt.t).toFixed(1) + "," + y(pt.min).toFixed(1));
+          svg += '<polygon class="lc-band" fill="' + l.color + '" points="' + up.concat(dn).join(" ") + '"/>';
+        }
+      }
+      if (l.setpoint && l.setpoint.length) {
+        const sp = l.setpoint.slice();
+        sp.push({ t: t1, mean: sp[sp.length - 1].mean });
+        const d = sp.map((pt, i) => (i ? "H" + x(pt.t).toFixed(1) + " V" + y(pt.mean).toFixed(1) : "M" + x(pt.t).toFixed(1) + " " + y(pt.mean).toFixed(1))).join(" ");
+        svg += '<path class="lc-sp" stroke="' + l.color + '" d="' + d + '"/>';
+      }
+      svg += '<path class="lc-line" stroke="' + l.color + '" d="' + _path(l.points, x, y) + '"/>';
+    }
+    return svg + "</svg>";
+  }
+
+  function buildSeries(active, result, setpoints, kind) {
+    const res = result || {};
+    return active.rooms.map((r, i) => {
+      const id = kind === "humidity" ? r.humidityId : r.tempStatId;
+      return { id: r.id, name: r.name, color: ROOM_COLORS[i % ROOM_COLORS.length], points: id ? toPoints(res[id]) : [], setpoint: kind === "humidity" ? [] : setpointPoints((setpoints || {})[r.id]) };
+    });
+  }
+
+  function renderTemperatures(active, view, opts) {
+    const kind = opts.tempKind === "humidity" ? "humidity" : "temperature";
+    const hidden = opts.tempHidden || [];
+    const hasHum = active.rooms.some((r) => r.humidityId);
+    const toggle = '<div class="seg seg-sm">' + [["temperature", "Température"], ["humidity", "Humidité"]].map(([k, l]) => '<button class="seg-btn' + (k === kind ? " active" : "") + '" data-temp-kind="' + k + '"' + (k === "humidity" && !hasHum ? " disabled" : "") + ">" + l + "</button>").join("") + "</div>";
+    const title = kind === "humidity" ? "Humidité des pièces" : "Températures des pièces";
+    let body;
+    if (!view || (view.loading && !view.result)) body = '<div class="empty-mini">Chargement des courbes…</div>';
+    else if (view.error) body = '<div class="empty-mini">Courbes indisponibles (' + esc(view.error) + ")</div>";
+    else {
+      const lines = buildSeries(active, view.result, view.setpoints, kind);
+      if (!lines.some((l) => l.points.length)) body = '<div class="hist-empty"><div class="empty-ico">🌡️</div><div><b>Pas encore de données pour cette période</b><br><span class="muted">Les statistiques des sondes apparaissent après quelques minutes d\'enregistrement.</span></div></div>';
+      else {
+        const legend = '<div class="lc-legend">' + lines.map((l) => '<button class="lc-key' + (hidden.includes(l.id) ? " off" : "") + '" data-temp-room="' + esc(l.id) + '" aria-pressed="' + !hidden.includes(l.id) + '"><span class="lc-dot" style="background:' + l.color + '"></span>' + esc(l.name) + "</button>").join("") +
+          (kind === "temperature" && lines.some((l) => l.setpoint.length) ? '<span class="lc-note">┄ consigne</span>' : "") + (view.range.period !== "day" ? '<span class="lc-note">▒ min / max</span>' : "") + "</div>";
+        body = renderLineChart(lines, view.range, { unit: kind === "humidity" ? "%" : "°C", hidden, band: view.range.period !== "day", wide: !opts.narrow }) + legend;
+      }
+    }
+    return '<section class="section"><div class="section-head"><h2>' + title + " · " + esc(active.name) + "</h2>" + toggle + '</div><div class="card chart-card">' + body + "</div></section>";
+  }
+
+  function renderSondes(active) {
+    const rows = active.rooms.filter((r) => r.sonde || r.tempStatId);
+    if (!rows.length) return "";
+    const items = rows.map((r) => {
+      const bat = r.sondeBattery;
+      const batHtml = bat === null || bat === undefined ? "" : '<span class="sd-bat' + (bat <= 20 ? " low" : "") + '">🔋 ' + esc(Math.round(bat)) + " %</span>";
+      const temp = r.tempUnavailable ? '<span class="sd-ko">Indisponible</span>' : '<span class="sd-val">' + esc(fmtTemp(r.sondeTemp ?? r.currentTemp)) + "</span>";
+      const hum = r.humidityId ? (r.humidityUnavailable ? '<span class="sd-ko">💧 indisp.</span>' : '<span class="sd-hum">💧 ' + esc(Math.round(r.humidity)) + " %</span>") : "";
+      return '<li class="sd-row' + (r.tempUnavailable ? " ko" : "") + '"><div class="sd-main"><div class="sd-name">' + esc(r.name) + '</div><div class="sd-id">' + esc(r.sonde || r.tempStatId || "") + "</div></div>" + temp + hum + batHtml + "</li>";
+    }).join("");
+    return '<section class="section"><div class="section-head"><h2>Sondes · ' + esc(active.name) + '</h2></div><div class="card log-card"><ul class="sd-list">' + items + "</ul></div></section>";
+  }
+
+  function renderConsoTable(active, values, plabel) {
+    const rows = active.rooms.map((r) => ({ r, heat: values.heat(r), kwh: values.kwh(r) }));
+    if (!rows.some((x) => x.kwh !== null || x.heat !== null)) return "";
+    const tot = (k) => { const v = rows.map((x) => x[k]).filter((n) => typeof n === "number"); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+    const line = (x) => '<li class="ct-row"><span class="ct-ico">⚡</span><span class="ct-name">' + esc(x.r.name) + '</span><span class="ct-pill">⏱ ' + esc(x.heat === undefined ? "…" : fmtDuration(x.heat)) + '</span><span class="ct-kwh">' + (x.r.kwhSource === "meter" ? '<span title="compteur réel">🔌</span> ' : '<span title="estimation">≈</span> ') + esc(x.kwh === undefined ? "…" : fmtKwh(x.kwh)) + "</span></li>";
+    return '<section class="section"><div class="section-head"><h2>Consommation par radiateur <span class="muted">· ' + esc(plabel) + '</span></h2></div><div class="card log-card"><div class="ct-legend">🔌 compteur réel · ≈ estimation</div><ul class="ct-list">' + rows.map(line).join("") +
+      '<li class="ct-row ct-total"><span class="ct-ico">Σ</span><span class="ct-name">Total</span><span class="ct-pill">⏱ ' + esc(fmtDuration(tot("heat"))) + '</span><span class="ct-kwh">' + esc(fmtKwh(tot("kwh"))) + "</span></li></ul></div></section>";
+  }
+
+  function sparkline(points) {
+    if (!points || points.length < 2) return "";
+    const W = 160, H = 44;
+    const max = Math.max(...points.map((p) => p.mean), 1);
+    const t0 = points[0].t, t1 = points[points.length - 1].t;
+    const x = (t) => ((t - t0) / Math.max(1, t1 - t0)) * W;
+    const y = (v) => H - 2 - (v / max) * (H - 4);
+    const d = points.map((p, i) => (i ? "L" : "M") + x(p.t).toFixed(1) + " " + y(p.mean).toFixed(1)).join(" ");
+    return '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none"><path class="spark-fill" d="' + d + " L" + W + " " + H + " L0 " + H + ' Z"/><path class="spark-line" d="' + d + '"/></svg>';
+  }
+
+  function renderPowerCards(active, view) {
+    const rooms = active.rooms.filter((r) => r.powerId);
+    if (!rooms.length) return "";
+    const res = (view && view.result) || {};
+    const cards = rooms.map((r) => '<div class="card pw-card"><div class="pw-title">' + esc(r.name) + '</div><div class="pw-val">' + esc(r.powerW === null ? "–" : Math.round(r.powerW) + " W") + "</div>" + sparkline(toPoints(res[r.powerId])) + "</div>").join("");
+    return '<section class="section"><div class="section-head"><h2>Puissance des radiateurs</h2></div><div class="pw-grid">' + cards + "</div></section>";
+  }
+
   const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
   const DAYS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
   const LOG_DOMAINS = ["climate", "select", "switch", "binary_sensor"];
@@ -450,9 +604,42 @@
           if (sensorId && states[sensorId] && typeof states[sensorId].attributes?.battery === "number") {
             lowBattery = states[sensorId].attributes.battery <= 20;
           }
+          const tempPieceId = rfindId("temperature_piece");
+          const tempPiece = tempPieceId ? states[tempPieceId] : null;
+          const sonde = (tempPiece && tempPiece.attributes && tempPiece.attributes.sonde) || rattrs.temperature_sensor || null;
+          const sondeDev = sonde && reg[sonde] ? reg[sonde].device_id : null;
+          const sameDev = (dev, dclass, unit) => {
+            if (!dev) return null;
+            return Object.keys(reg).find((id) => id.startsWith("sensor.") && reg[id].device_id === dev && states[id] &&
+              ((states[id].attributes || {}).device_class === dclass || (unit && (states[id].attributes || {}).unit_of_measurement === unit))) || null;
+          };
+          const humidityId = sameDev(sondeDev, "humidity", null);
+          const sondeBatteryId = sameDev(sondeDev, "battery", null);
+          const cjId = rfindId("conso_compteur_jour");
+          const meterId = (cjId && states[cjId] && typeof states[cjId].attributes?.compteur === "string" && states[cjId].attributes.compteur) ||
+            (typeof rattrs.energy_sensor === "string" && rattrs.energy_sensor.includes(".") ? rattrs.energy_sensor : null);
+          let powerId = meterId && reg[meterId] ? sameDev(reg[meterId].device_id, "power", "W") : null;
+          if (!powerId && meterId && /_energy$/.test(meterId) && states[meterId.replace(/_energy$/, "_power")]) powerId = meterId.replace(/_energy$/, "_power");
+          const sondeState = sonde ? states[sonde] : null;
+          const tempUnavailable = Boolean(
+            (sondeState && (sondeState.state === "unavailable" || sondeState.state === "unknown")) ||
+            (tempPiece && tempPiece.state === "unavailable")
+          );
           return {
             id: rid,
             name: cleanRoomName(rst, rid),
+            tempStatId: tempPieceId || sonde,
+            sonde,
+            sondeTemp: sondeState ? numState(sondeState) : numState(tempPiece),
+            humidityId,
+            humidity: humidityId ? numState(states[humidityId]) : null,
+            humidityUnavailable: humidityId ? numState(states[humidityId]) === null : false,
+            sondeBattery: sondeBatteryId ? numState(states[sondeBatteryId]) : (sondeState && typeof sondeState.attributes?.battery === "number" ? sondeState.attributes.battery : null),
+            tempUnavailable,
+            meterId,
+            kwhSource: meterId || cjId ? "meter" : "estimate",
+            powerId,
+            powerW: powerId ? numState(states[powerId]) : null,
             state: rst.state,
             currentTemp: rattrs.current_temperature,
             targetTemp: rattrs.temperature ?? rattrs.consigne,
@@ -980,6 +1167,12 @@
     }
     if (!chartBlocks.length) chartBlocks = ['<div class="card chart-card chart-wide"><div class="empty-mini">Aucune donnée de consommation pour le moment.</div></div>'];
     const chartsHtml = '<section class="section"><div class="section-head"><h2>Répartition & Historique</h2>' + periodBtns + "</div>" + note + '<div class="charts-grid">' + chartBlocks.join("") + "</div></section>";
+    const extraHtml = active
+      ? renderTemperatures(active, opts.series, opts) +
+        renderConsoTable(active, { kwh: (r) => pv(r.kwhDay, hm && hm.roomKwhById[r.id]), heat: (r) => pv(r.heatDay, hm && hm.roomHeatById[r.id]) }, PERIOD_KPI) +
+        renderPowerCards(active, opts.series) +
+        renderSondes(active)
+      : "";
     const logHtml = renderLog(data, opts.log, opts.logFilter || "all", opts.logLimit || 15);
 
     return `
@@ -1009,6 +1202,7 @@
         ${tabsHtml}
         ${buildingHeroHtml}
         ${roomsHtml}
+        ${extraHtml}
         ${chartsHtml}
         ${logHtml}
       </div>`;
@@ -1018,6 +1212,44 @@
     .period-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 14px; border-radius: 16px; background: var(--card-background-color, #fff); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
     .period-lbl { font-weight: 700; font-size: 14px; }
     .seg-main .seg-btn { font-size: 14px; padding: 8px 16px; }
+    .lc { width: 100%; height: auto; display: block; }
+    .lc-grid { stroke: var(--divider-color, rgba(128,128,128,0.25)); stroke-width: 1; }
+    .lc-ax { fill: var(--secondary-text-color, #64748b); font-size: 11px; }
+    .lc-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .lc-sp { fill: none; stroke-width: 1.4; stroke-dasharray: 5 4; opacity: 0.75; }
+    .lc-band { opacity: 0.13; stroke: none; }
+    .lc-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; align-items: center; }
+    .lc-key { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; padding: 3px 4px; border-radius: 8px; }
+    .lc-key.off { opacity: 0.38; text-decoration: line-through; }
+    .lc-dot { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+    .lc-note { font-size: 12px; color: var(--secondary-text-color, #64748b); }
+    .seg-sm .seg-btn { font-size: 12.5px; padding: 5px 11px; }
+    .seg-btn[disabled] { opacity: 0.4; cursor: default; }
+    .ct-legend { font-size: 12.5px; color: var(--secondary-text-color, #64748b); padding: 10px 0 4px; }
+    .ct-list, .sd-list { list-style: none; margin: 0; padding: 0; }
+    .ct-row, .sd-row { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--divider-color, rgba(128,128,128,0.18)); }
+    .ct-row:last-child, .sd-row:last-child { border-bottom: 0; }
+    .ct-ico { width: 22px; text-align: center; color: #f59e0b; font-weight: 700; }
+    .ct-name, .sd-main { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ct-pill { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--secondary-background-color, rgba(128,128,128,0.14)); white-space: nowrap; }
+    .ct-kwh { font-weight: 700; white-space: nowrap; min-width: 86px; text-align: right; }
+    .ct-total { font-weight: 800; }
+    .ct-total .ct-name, .ct-total .ct-kwh { font-weight: 800; }
+    .sd-id { font-size: 11.5px; color: var(--secondary-text-color, #64748b); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+    .sd-val { font-weight: 700; white-space: nowrap; }
+    .sd-hum { color: #0ea5e9; font-weight: 600; white-space: nowrap; }
+    .sd-bat { font-size: 12.5px; white-space: nowrap; }
+    .sd-bat.low { color: #ef4444; font-weight: 700; }
+    .sd-ko { color: #ef4444; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+    .sd-row.ko { background: rgba(239, 68, 68, 0.08); margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+    .pw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+    .pw-card { padding: 12px 14px 8px; }
+    .pw-title { font-weight: 600; font-size: 13.5px; }
+    .pw-val { font-size: 22px; font-weight: 800; margin: 2px 0 4px; }
+    .spark { width: 100%; height: 44px; display: block; }
+    .spark-fill { fill: rgba(34, 197, 94, 0.18); stroke: none; }
+    .spark-line { fill: none; stroke: #22c55e; stroke-width: 1.8; }
+    @media (max-width: 600px) { .pw-grid { grid-template-columns: 1fr 1fr; gap: 10px; } .ct-kwh { min-width: 72px; } .sd-id { display: none; } }
     .year-list { display: flex; flex-direction: column; gap: 6px; }
     .year-row { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; width: 100%; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; padding: 8px 10px; border-radius: 12px; cursor: pointer; text-align: left; }
     .year-row:hover { background: var(--secondary-background-color, rgba(128,128,128,0.10)); }
@@ -1329,6 +1561,9 @@
       this._period = "day";
       this._chartPeriod = "day";
       this._chartYear = null;
+      this._series = {};
+      this._tempHidden = [];
+      this._tempKind = "temperature";
       this._hists = {};
       this._hist = null;
       this._log = null;
@@ -1361,6 +1596,17 @@
     _onClick(ev) {
       const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
       if (!btn) return;
+      if (btn.dataset.tempRoom) {
+        const id = btn.dataset.tempRoom;
+        this._tempHidden = this._tempHidden.includes(id) ? this._tempHidden.filter((x) => x !== id) : this._tempHidden.concat([id]);
+        this._render(true);
+        return;
+      }
+      if (btn.dataset.tempKind) {
+        this._tempKind = btn.dataset.tempKind;
+        this._render(true);
+        return;
+      }
       if (btn.dataset.chartYear) {
         this._chartYear = Number(btn.dataset.chartYear);
         this._render(true);
@@ -1453,6 +1699,36 @@
         .finally(() => { hist.loading = false; hist.at = Date.now(); if (this._hists[period] === hist) this._render(true); });
     }
 
+    /** Courbes températures / humidité / puissance (statistiques mean/min/max) + consigne (historique, 24 h). */
+    _ensureSeries(data) {
+      if (!this._hass || typeof this._hass.callWS !== "function") return;
+      const ids = seriesIdsFor(data);
+      if (!ids.length) return;
+      const period = this._period;
+      const key = period + "|" + ids.join(",");
+      const now = Date.now();
+      const cur = this._series[period];
+      if (cur && cur.key === key && (cur.loading || now - cur.at < 300000)) return;
+      const range = seriesRange(period, new Date(now));
+      const view = { key, at: now, loading: true, range, result: cur && cur.key === key ? cur.result : null, setpoints: cur ? cur.setpoints : null, error: null };
+      this._series[period] = view;
+      const roomIds = data.buildings.flatMap((b) => b.rooms.map((r) => r.id));
+      const jobs = [
+        this._hass.callWS({ type: "recorder/statistics_during_period", start_time: range.start.toISOString(), end_time: range.end.toISOString(), statistic_ids: ids, period: range.statPeriod, types: ["mean", "min", "max"] })
+          .then((res) => { view.result = res || {}; }),
+      ];
+      if (period === "day" && roomIds.length) {
+        jobs.push(
+          this._hass.callWS({ type: "history/history_during_period", start_time: range.start.toISOString(), end_time: range.end.toISOString(), entity_ids: roomIds, minimal_response: false, no_attributes: false, significant_changes_only: false })
+            .then((res) => { view.setpoints = res || {}; })
+            .catch(() => { view.setpoints = {}; })
+        );
+      }
+      Promise.all(jobs)
+        .catch((err) => { view.error = wsError(err); })
+        .finally(() => { view.loading = false; view.at = Date.now(); if (this._series[period] === view) this._render(true); });
+    }
+
     /** Journal d'activité (logbook) des entités de l'intégration sur 7 jours, rafraîchi chaque minute. */
     _ensureLog(data) {
       if (!this._hass || typeof this._hass.callWS !== "function") return;
@@ -1484,13 +1760,14 @@
       this._ensureHistory(data, this._period);
       if (this._chartPeriod !== this._period) this._ensureHistory(data, this._chartPeriod);
       this._ensureLog(data);
+      this._ensureSeries(data);
       const title = (this._panel && this._panel.title) || "Chauffage";
       const active = data.buildings.find((b) => b.id === this._activeBuildingId) || data.buildings[0];
       const toView = (h) => (h ? { loading: h.loading, error: h.error, range: h.range, result: h.result, model: h.result && active ? buildHistory(data, active, h.result, h.range) : null } : null);
       const history = toView(this._hists[this._period]);
       const chartHistory = this._chartPeriod === this._period ? history : toView(this._hists[this._chartPeriod]);
       const html = renderPanelHtml(data, this._activeBuildingId, {
-        narrow: this._narrow, title, period: this._period, history, chartPeriod: this._chartPeriod, chartHistory, chartYear: this._chartYear,
+        narrow: this._narrow, title, period: this._period, history, chartPeriod: this._chartPeriod, chartHistory, chartYear: this._chartYear, series: this._series[this._period] || null, tempHidden: this._tempHidden, tempKind: this._tempKind,
         log: this._log, logFilter: this._logFilter, logLimit: this._logLimit,
       });
       if (!force && html === this._lastSig) return;
@@ -1512,6 +1789,14 @@
   ElectricHeaterPanel.logIdsFor = logIdsFor;
   ElectricHeaterPanel.renderLog = renderLog;
   ElectricHeaterPanel.wsError = wsError;
+  ElectricHeaterPanel.seriesRange = seriesRange;
+  ElectricHeaterPanel.seriesIdsFor = seriesIdsFor;
+  ElectricHeaterPanel.buildSeries = buildSeries;
+  ElectricHeaterPanel.setpointPoints = setpointPoints;
+  ElectricHeaterPanel.renderTemperatures = renderTemperatures;
+  ElectricHeaterPanel.renderSondes = renderSondes;
+  ElectricHeaterPanel.renderConsoTable = renderConsoTable;
+  ElectricHeaterPanel.renderPowerCards = renderPowerCards;
 
   if (!customElements.get("electric-heater-panel")) {
     customElements.define("electric-heater-panel", ElectricHeaterPanel);
