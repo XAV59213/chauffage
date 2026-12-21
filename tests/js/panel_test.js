@@ -95,6 +95,8 @@ function makeHass() {
       "sensor.maison_total": { state: "120", attributes: {} },
       "sensor.salon_total": { state: "80", attributes: {} },
       "sensor.salon_chauffe_total": { state: "40", attributes: {} },
+      "sensor.chambre_compteur_jour": { state: "1.7", attributes: { compteur: "sensor.radiateur_chambre_energy" } },
+      "sensor.chambre_conso_total": { state: "0.0", attributes: {} },
       "select.salon_ordre": { state: "comfort", attributes: {} },
       "sensor.g_conso": { state: "6.0", attributes: { par_batiment: { Maison: 5.4, Dépendance: 0.6 } } },
       "sensor.g_chauffe": { state: "3.5", attributes: { par_batiment: { Maison: 3.0, Dépendance: 0.5 } } },
@@ -114,6 +116,8 @@ function makeHass() {
       "sensor.maison_total": { platform: P, device_id: "D1", translation_key: "maison_conso_total" },
       "sensor.salon_total": { platform: P, device_id: "DR1", translation_key: "conso_total" },
       "sensor.salon_chauffe_total": { platform: P, device_id: "DR1", translation_key: "chauffe_total" },
+      "sensor.chambre_compteur_jour": { platform: P, device_id: "DR2", translation_key: "conso_compteur_jour" },
+      "sensor.chambre_conso_total": { platform: P, device_id: "DR2", translation_key: "conso_total" },
       "select.salon_ordre": { platform: P, device_id: "DR1", translation_key: "ordre" },
       "sensor.g_chauffe": { platform: P, device_id: "D1", translation_key: "global_temps_chauffe_jour" },
     },
@@ -198,7 +202,7 @@ const tests = {
     assert.strictEqual(agg.series[6], 3.5);
     assert.strictEqual(Panel.aggregateStat([], range).total, null);
     const data = Panel.discoverPanelData(makeHass());
-    assert.deepStrictEqual(Array.from(Panel.statIdsFor(data)), ["sensor.maison_total", "sensor.salon_chauffe_total", "sensor.salon_total"]);
+    assert.deepStrictEqual(Array.from(Panel.statIdsFor(data)), ["sensor.maison_total", "sensor.radiateur_chambre_energy", "sensor.salon_chauffe_total", "sensor.salon_total"]);
     const active = data.buildings.find((b) => b.id === "B1");
     const res = { "sensor.salon_total": [{ start: range.buckets[2].t / 1000, change: 4 }], "sensor.salon_chauffe_total": [{ start: range.buckets[2].t, change: 1.5 }], "sensor.maison_total": [{ start: range.buckets[2].t, change: 6 }] };
     const model = Panel.buildHistory(data, active, res, range);
@@ -257,6 +261,16 @@ const tests = {
     assert.ok(h2025.includes("en 2025") && h2025.includes("60.00 kWh"));
     assert.ok(h2025.includes('data-chart-period="years"'));
   },
+  room_energy_uses_real_meter_and_log_ids_are_entities() {
+    const data = Panel.discoverPanelData(makeHass());
+    const chambre = data.buildings.find((b) => b.id === "B1").rooms.find((r) => r.name === "Chambre");
+    assert.strictEqual(chambre.kwhStatId, "sensor.radiateur_chambre_energy", "compteur réel, pas l'estimation à 0");
+    const ids = Panel.logIdsFor(data);
+    assert.ok(!ids.includes("B1") && !ids.includes("B2"), "pas d'id d'entrée dans entity_ids");
+    assert.ok(ids.every((id) => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id)));
+    assert.strictEqual(Panel.wsError({ code: "unknown_error", message: "Unknown error" }), "Unknown error (unknown_error)");
+    assert.strictEqual(Panel.wsError({ message: "Invalid entity ID x" }), "Invalid entity ID x");
+  },
   activity_log_filter_and_more() {
     const data = Panel.discoverPanelData(makeHass());
     const ids = Panel.logIdsFor(data);
@@ -283,7 +297,8 @@ const tests = {
     hass.callWS = (msg) => { ws.push(msg); return Promise.resolve(msg.type === "logbook/get_events" ? [{ entity_id: "switch.vac_b1", state: "on", when: Date.now() / 1000 }] : {}); };
     el.hass = hass;
     assert.strictEqual(el._period, "day", "le panneau s'ouvre sur Aujourd'hui");
-    assert.ok(ws.some((m) => m.type === "recorder/statistics_during_period" && m.period === "hour" && m.types[0] === "change"));
+    assert.ok(ws.some((m) => m.type === "recorder/statistics_during_period" && m.period === "hour" && m.types[0] === "change" && m.units.energy === "kWh"));
+    assert.ok(ws.filter((m) => m.type === "logbook/get_events").every((m) => m.entity_ids.every((id) => id.includes("."))));
     assert.ok(ws.some((m) => m.type === "logbook/get_events" && m.entity_ids.includes("climate.salon")));
     assert.strictEqual(el._chartPeriod, "day");
     el._onClick({ target: { closest: () => ({ dataset: { chartPeriod: "week" } }) } });
