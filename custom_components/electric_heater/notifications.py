@@ -11,7 +11,7 @@ from typing import Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.helpers.start import async_at_started
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
@@ -245,15 +245,14 @@ class HeaterNotifier:
             async_track_time_interval(self.hass, self._periodic, timedelta(seconds=30))
         )
         # Grâce de démarrage : pas d'alerte sonde / pile tant que tout n'est pas chargé.
-        if self.hass.is_running:
-            self._start_grace()
-        else:
-            self._unsubs.append(
-                self.hass.bus.async_listen_once(
-                    EVENT_HOMEASSISTANT_STARTED, lambda _e: self._start_grace()
-                )
-            )
+        # async_at_started : démarre tout de suite si HA tourne déjà, et son unsub
+        # reste sans effet après déclenchement (pas de « Unable to remove unknown job listener »).
+        self._unsubs.append(async_at_started(self.hass, self._on_started))
         self._check_windows()
+
+    @callback
+    def _on_started(self, _hass: HomeAssistant) -> None:
+        self._start_grace()
 
     @callback
     def _start_grace(self) -> None:
