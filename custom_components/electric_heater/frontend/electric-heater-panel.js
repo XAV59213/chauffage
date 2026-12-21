@@ -278,8 +278,21 @@
     return meta;
   }
 
+  function isEntityId(id) {
+    return typeof id === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id);
+  }
+
+  /** Uniquement de vrais entity_id : un id d'entrée (bâtiment) fait planter logbook/get_events. */
   function logIdsFor(data) {
-    return Object.keys(logMeta(data)).sort();
+    return Object.keys(logMeta(data)).filter(isEntityId).sort();
+  }
+
+  function wsError(err) {
+    if (!err) return "erreur inconnue";
+    if (typeof err === "string") return err;
+    const msg = err.message || err.error || "";
+    const code = err.code || "";
+    return msg && code && !msg.includes(code) ? msg + " (" + code + ")" : msg || code || "erreur inconnue";
   }
 
   function fmtLogTime(ms, now = Date.now()) {
@@ -457,7 +470,13 @@
             fallbackOrder: rattrs.repli_ordre || null,
             heatDay: rHeatDay,
             kwhDay: rKwhDay,
-            kwhStatId: rfindId("conso_total") || rfindId("conso_compteurs"),
+            // Compteur d'énergie réel lié (attribut « compteur » du capteur compteur du jour) en priorité :
+            // « conso_total » est une estimation qui reste à 0 sans puissance configurée.
+            kwhStatId: (() => {
+              const cj = rfindId("conso_compteur_jour");
+              const meter = cj && states[cj] && states[cj].attributes ? states[cj].attributes.compteur : null;
+              return (typeof meter === "string" && meter.includes(".") ? meter : null) || cj || rfindId("conso_total");
+            })(),
             heatStatId: rfindId("chauffe_total"),
             logIds: rpool.filter(isLogEntity(reg)),
             lowBattery,
@@ -1427,9 +1446,10 @@
           statistic_ids: ids,
           period: range.statPeriod,
           types: ["change"],
+          units: { energy: "kWh" },
         })
         .then((res) => { hist.result = res || {}; })
-        .catch((err) => { hist.error = (err && (err.message || err.code)) || "erreur"; })
+        .catch((err) => { hist.error = wsError(err); })
         .finally(() => { hist.loading = false; hist.at = Date.now(); if (this._hists[period] === hist) this._render(true); });
     }
 
@@ -1451,7 +1471,7 @@
           entity_ids: ids,
         })
         .then((res) => { log.entries = Array.isArray(res) ? res : []; })
-        .catch((err) => { log.error = (err && (err.message || err.code)) || "erreur"; })
+        .catch((err) => { log.error = wsError(err); })
         .finally(() => { log.loading = false; log.at = Date.now(); if (this._log === log) this._render(true); });
     }
 
@@ -1491,6 +1511,7 @@
   ElectricHeaterPanel.statIdsFor = statIdsFor;
   ElectricHeaterPanel.logIdsFor = logIdsFor;
   ElectricHeaterPanel.renderLog = renderLog;
+  ElectricHeaterPanel.wsError = wsError;
 
   if (!customElements.get("electric-heater-panel")) {
     customElements.define("electric-heater-panel", ElectricHeaterPanel);

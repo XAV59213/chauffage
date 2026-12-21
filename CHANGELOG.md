@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Correctif panneau : la consommation par pièce sur 7 jours, 30 jours, 12 mois ou par année affichait 0.00 kWh. Le panneau utilise maintenant le compteur d'énergie réel lié au radiateur au lieu de l'estimation, avec conversion en kWh. Le « Journal d'activité » affichait « Journal indisponible (Unknown error) » : l'identifiant du bâtiment était envoyé au logbook comme une entité. Le vrai message d'erreur s'affiche désormais.
+
 ## 3.3.3
 
 - Panneau latéral : vue « Par année » dans « Répartition & Historique ». Elle montre la consommation et le temps de chauffe de chaque année civile qui a des statistiques (2026, 2025…, de la plus récente à la plus ancienne), avec le détail par pièce et par bâtiment de l'année choisie.
